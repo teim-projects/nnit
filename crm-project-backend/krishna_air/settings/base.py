@@ -275,3 +275,5 @@ USE_L10N = True
 USE_THOUSAND_SEPARATOR = True
 THOUSAND_SEPARATOR = ","
 NUMBER_GROUPING = 2
+# Sales Intelligence
+INSTALLED_APPS += ['sales_intelligence']

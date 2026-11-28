@@ -1,4 +1,4 @@
-// Sidebar.jsx
+﻿// Sidebar.jsx
 import React, { useMemo, useState, useEffect } from "react";
 import { logoutUser } from "../utils/auth";
 import { Link, useLocation } from "react-router-dom";
@@ -188,6 +188,7 @@ export default function Sidebar({ onNavigate }) {
         label: "INTELLIGENCE",
         children: [
           { key: "reports", label: "Report & Analysis", icon: ReportIcon, path: "/reports" },
+          { key: "sales_intelligence", label: "Sales Intelligence", icon: TargetIcon, path: "/sales-intelligence" },
         ],
       },
       {
@@ -321,7 +322,7 @@ export default function Sidebar({ onNavigate }) {
             onClick={handleLogout}
             className="w-full py-2.5 px-4 bg-red-500 hover:bg-red-600 text-white font-bold text-sm rounded-full shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
           >
-            Logout <span className="text-base">➔</span>
+            Logout <span className="text-base">âž”</span>
           </button>
         </div>
       </aside>
@@ -397,7 +398,7 @@ export default function Sidebar({ onNavigate }) {
 }
 
 /* ----------------------
-   SidebarItem – Enhanced UI
+   SidebarItem â€“ Enhanced UI
    ---------------------- */
 function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false, currentPath = "" }) {
   const location = useLocation();

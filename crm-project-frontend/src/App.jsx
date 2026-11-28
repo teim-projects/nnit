@@ -1,4 +1,4 @@
-// App.jsx
+﻿// App.jsx
 import {
   BrowserRouter as Router,
   Routes,
@@ -27,6 +27,7 @@ import TermsManagement from './pages/TermsManagement';
 import FollowupManagement from './pages/FollowupManagement';
 import RoleAccessManagement from './pages/RoleAccessManagement';
 import ReportsAnalytics from './pages/ReportsAnalytics';
+import SalesIntelligence from './pages/SalesIntelligence';
 import DesignManagement from './pages/DesignManagement';
 import DesignerQueue from './pages/DesignerQueue';
 import TechnicianPage from './pages/TechnicianPage';
@@ -76,14 +77,14 @@ function AppRoutes() {
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
 
-      {/* ── Fixed Navbar ── */}
+      {/* â”€â”€ Fixed Navbar â”€â”€ */}
       {!hideNavbar && (
         <header className="w-full shrink-0 fixed top-0 left-0 right-0 z-[1000]">
           <Navbar onMenuClick={() => setSidebarOpen(true)} />
         </header>
       )}
 
-      {/* ── Body: sidebar + main ── */}
+      {/* â”€â”€ Body: sidebar + main â”€â”€ */}
       <div className={`flex flex-1 overflow-hidden ${!hideNavbar ? "pt-[62px]" : ""}`}>
 
         {/* Desktop sidebar */}
@@ -109,7 +110,8 @@ function AppRoutes() {
               <Route path="/technician-work-list" element={<ProtectedRoute isLoggedIn={isLoggedIn}><TechnicianWorkList /></ProtectedRoute>} />
               <Route path="/work-list" element={<ProtectedRoute isLoggedIn={isLoggedIn}><TechnicianWorkList /></ProtectedRoute>} />
               <Route path="/completed-work-list" element={<ProtectedRoute isLoggedIn={isLoggedIn}><CompletedWorkList /></ProtectedRoute>} />
-              <Route path="/reports"  element={<ProtectedRoute isLoggedIn={isLoggedIn}><ReportsAnalytics /></ProtectedRoute>} />
+              <Route path="/reports" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ReportsAnalytics /></ProtectedRoute>} />
+              <Route path="/sales-intelligence" element={<ProtectedRoute isLoggedIn={isLoggedIn}><SalesIntelligence /></ProtectedRoute>} />
               <Route path="/reports-analytics" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ReportsAnalytics /></ProtectedRoute>} />
               <Route path="/profile"   element={<ProtectedRoute isLoggedIn={isLoggedIn}><ProfileSection /></ProtectedRoute>} />
               <Route path="/accounts" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Accounts /></ProtectedRoute>} />
@@ -135,10 +137,10 @@ function AppRoutes() {
         </main>
       </div>
 
-      {/* ── System AI Chatbot Widget (Only when logged in) ── */}
+      {/* â”€â”€ System AI Chatbot Widget (Only when logged in) â”€â”€ */}
       {!hideNavbar && <ChatbotWidget />}
 
-      {/* ── Mobile sidebar overlay ── */}
+      {/* â”€â”€ Mobile sidebar overlay â”€â”€ */}
       {sidebarOpen && !hideNavbar && (
         <div className="fixed inset-0 z-[1100] flex md:hidden">
           <div className="fixed inset-0 bg-black/50" onClick={() => setSidebarOpen(false)} />
@@ -158,3 +160,6 @@ export default function App() {
     </Router>
   );
 }
+
+
+
