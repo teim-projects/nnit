@@ -14,7 +14,9 @@ import {
   Filter,
   Download,
   AlertCircle,
-  BarChart3
+  BarChart3,
+  Eye,
+  X
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { InventoryService } from "../../services/inventoryService";
@@ -48,6 +50,15 @@ export default function InventoryMasters() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [formData, setFormData] = useState({});
+
+  // View Details Modal
+  const [viewModalOpen, setViewModalOpen] = useState(false);
+  const [viewItem, setViewItem] = useState(null);
+
+  const handleView = (item) => {
+    setViewItem(item);
+    setViewModalOpen(true);
+  };
 
   useEffect(() => {
     setActiveTab(getTabFromPath(location.pathname));
@@ -296,17 +307,24 @@ export default function InventoryMasters() {
                             {cat.status || "Active"}
                           </span>
                         </td>
-                        <td className="p-3.5 text-right space-x-2">
+                        <td className="p-3.5 text-right space-x-1.5">
+                          <button
+                            onClick={() => handleView(cat)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => openModal(cat)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
                             title="Edit"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDelete(cat.id, cat.name)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                             title="Delete"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -362,17 +380,24 @@ export default function InventoryMasters() {
                         <td className="p-3.5 text-right font-mono font-bold text-slate-700">₹ {Number(prod.costPrice).toLocaleString()}</td>
                         <td className="p-3.5 text-right font-mono font-bold text-emerald-600">₹ {Number(prod.sellingPrice).toLocaleString()}</td>
                         <td className="p-3.5 text-center font-extrabold text-slate-900">{totalAvail}</td>
-                        <td className="p-3.5 text-right space-x-2">
+                        <td className="p-3.5 text-right space-x-1.5">
+                          <button
+                            onClick={() => handleView(prod)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => openModal(prod)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
                             title="Edit"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDelete(prod.id, prod.name)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
                             title="Delete"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -410,16 +435,25 @@ export default function InventoryMasters() {
                         <td className="p-3.5 font-bold text-slate-900">{sub.name}</td>
                         <td className="p-3.5 text-slate-700 font-semibold">{parent}</td>
                         <td className="p-3.5 text-slate-500">{sub.description || "—"}</td>
-                        <td className="p-3.5 text-right space-x-2">
+                        <td className="p-3.5 text-right space-x-1.5">
+                          <button
+                            onClick={() => handleView({ ...sub, parentCategory: parent })}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                            title="View Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             onClick={() => openModal(sub)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                            title="Edit"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDelete(sub.id, sub.name)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                            title="Delete"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -458,16 +492,25 @@ export default function InventoryMasters() {
                         {b.status}
                       </span>
                     </td>
-                    <td className="p-3.5 text-right space-x-2">
+                    <td className="p-3.5 text-right space-x-1.5">
+                      <button
+                        onClick={() => handleView(b)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => openModal(b)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                        title="Edit"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleDelete(b.id, b.name)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Delete"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -503,16 +546,25 @@ export default function InventoryMasters() {
                         {u.status}
                       </span>
                     </td>
-                    <td className="p-3.5 text-right space-x-2">
+                    <td className="p-3.5 text-right space-x-1.5">
+                      <button
+                        onClick={() => handleView(u)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => openModal(u)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                        title="Edit"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleDelete(u.id, u.name)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Delete"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -556,16 +608,25 @@ export default function InventoryMasters() {
                         <span className="text-slate-400 text-xs">—</span>
                       )}
                     </td>
-                    <td className="p-3.5 text-right space-x-2">
+                    <td className="p-3.5 text-right space-x-1.5">
+                      <button
+                        onClick={() => handleView(wh)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => openModal(wh)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition cursor-pointer"
+                        title="Edit"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleDelete(wh.id, wh.name)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Delete"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -932,6 +993,138 @@ export default function InventoryMasters() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── VIEW DETAILS MODAL ── */}
+      {viewModalOpen && viewItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 animate-scale-up max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <span className="p-2 rounded-xl bg-blue-50 text-blue-600">
+                  <Box className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    {viewItem.name || viewItem.sku || "Record Details"}
+                  </h3>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    {viewItem.code || viewItem.sku || `ID: #${viewItem.id}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setViewModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              {/* Status Badge */}
+              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="font-bold text-slate-600">Status</span>
+                <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+                  {viewItem.status || "Active"}
+                </span>
+              </div>
+
+              {/* Grid details */}
+              <div className="grid grid-cols-2 gap-3">
+                {viewItem.category && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Category</span>
+                    <span className="font-semibold text-slate-800">{viewItem.category}</span>
+                  </div>
+                )}
+                {viewItem.subCategory && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Sub Category</span>
+                    <span className="font-semibold text-slate-800">{viewItem.subCategory}</span>
+                  </div>
+                )}
+                {viewItem.parentCategory && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Parent Category</span>
+                    <span className="font-semibold text-slate-800">{viewItem.parentCategory}</span>
+                  </div>
+                )}
+                {viewItem.brand && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Brand</span>
+                    <span className="font-semibold text-slate-800">{viewItem.brand}</span>
+                  </div>
+                )}
+                {viewItem.country && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Origin Country</span>
+                    <span className="font-semibold text-slate-800">{viewItem.country}</span>
+                  </div>
+                )}
+                {viewItem.uom && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Unit of Measure</span>
+                    <span className="font-semibold text-slate-800">{viewItem.uom}</span>
+                  </div>
+                )}
+                {viewItem.costPrice !== undefined && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Cost Price</span>
+                    <span className="font-semibold text-slate-800 font-mono">₹ {Number(viewItem.costPrice).toLocaleString()}</span>
+                  </div>
+                )}
+                {viewItem.sellingPrice !== undefined && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Selling Price</span>
+                    <span className="font-semibold text-emerald-600 font-mono">₹ {Number(viewItem.sellingPrice).toLocaleString()}</span>
+                  </div>
+                )}
+                {viewItem.city && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Location</span>
+                    <span className="font-semibold text-slate-800">{viewItem.city}, {viewItem.state}</span>
+                  </div>
+                )}
+                {viewItem.manager && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Facility Manager</span>
+                    <span className="font-semibold text-slate-800">{viewItem.manager}</span>
+                  </div>
+                )}
+                {viewItem.phone && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Contact Phone</span>
+                    <span className="font-semibold text-slate-800 font-mono">{viewItem.phone}</span>
+                  </div>
+                )}
+                {viewItem.precision !== undefined && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Decimal Precision</span>
+                    <span className="font-semibold text-slate-800">{viewItem.precision} decimals</span>
+                  </div>
+                )}
+              </div>
+
+              {viewItem.description && (
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Description / Notes</span>
+                  <p className="text-slate-700">{viewItem.description}</p>
+                </div>
+              )}
+
+              {/* Close Button */}
+              <div className="pt-3 border-t border-slate-100 flex justify-end">
+                <button
+                  onClick={() => setViewModalOpen(false)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
