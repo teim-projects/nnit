@@ -99,7 +99,7 @@ function AppRoutes() {
 
         {/* Desktop sidebar */}
         {!hideNavbar && (
-          <aside className="hidden md:flex md:flex-col w-64 shrink-0 h-full overflow-y-auto bg-white border-r border-slate-200/70">
+          <aside className="hidden md:flex md:flex-col w-72 shrink-0 h-full overflow-y-auto bg-white border-r border-slate-200/70">
             <Sidebar />
           </aside>
         )}

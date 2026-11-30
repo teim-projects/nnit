@@ -193,7 +193,7 @@ export default function Sidebar({ onNavigate }) {
               <button
                 type="button"
                 onClick={() => toggleSection(section.key)}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-all duration-200 group cursor-pointer select-none ${
+                className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-left transition-all duration-200 group cursor-pointer select-none ${
                   sectionActive
                     ? "bg-indigo-50/70 text-indigo-700 font-bold"
                     : "text-slate-600 hover:bg-slate-100/70 hover:text-slate-900 font-semibold"
@@ -206,14 +206,13 @@ export default function Sidebar({ onNavigate }) {
               </button>
 
               {isOpen && (
-                <div className="ml-1 mt-1 space-y-0.5 transition-all duration-200">
+                <div className="mt-1 space-y-0.5 transition-all duration-200">
                   {section.children.map((child) => (
                     <SidebarItem
                       key={child.key}
                       item={child}
                       active={isActivePath(child.path, currentPath)}
                       onNavigate={onNavigate}
-                      depth={1}
                       currentPath={currentPath}
                     />
                   ))}
@@ -230,7 +229,7 @@ export default function Sidebar({ onNavigate }) {
 /* ----------------------
    SidebarItem – Enhanced UI with Nested Sub-menus
    ---------------------- */
-function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false, currentPath = "" }) {
+function SidebarItem({ item, active, onNavigate, isDashboard = false, currentPath = "" }) {
   const location = useLocation();
   const fullPath = (currentPath || location.pathname) + (location.search || "");
   const cleanCurrent = (fullPath || "").split("?")[0];
@@ -258,23 +257,30 @@ function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false,
         <button
           type="button"
           onClick={() => setSubOpen(!subOpen)}
-          className={`sidebar-item group relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all duration-200 ease-out cursor-pointer ${
+          className={`sidebar-item group relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all duration-200 ease-out cursor-pointer text-left ${
             isSubActive
               ? "bg-indigo-50/80 text-indigo-700 font-bold shadow-sm ring-1 ring-indigo-100/50"
               : "text-slate-600 hover:bg-slate-50/80 hover:text-slate-900"
           }`}
         >
-          <div className="flex items-center gap-3.5">
-            <span className={`${isSubActive ? "text-indigo-500" : "text-slate-400 group-hover:text-slate-600"} transition-colors duration-200`}>
-              <item.icon className="w-5 h-5" />
+          {isSubActive && (
+            <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-indigo-500 rounded-r-full" />
+          )}
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+            <span className={`shrink-0 ${isSubActive ? "text-indigo-500" : "text-slate-400 group-hover:text-slate-600"} transition-colors duration-200 flex items-center justify-center w-5 h-5`}>
+              <item.icon className="w-5 h-5 shrink-0" />
             </span>
-            <span className="text-[14px] tracking-tight">{item.label}</span>
+            <span className="text-[14px] font-medium tracking-tight truncate text-left" title={item.label}>
+              {item.label}
+            </span>
           </div>
-          <ChevronDownIcon isOpen={subOpen} />
+          <span className="shrink-0 ml-2 text-slate-400 group-hover:text-slate-600 transition-colors">
+            <ChevronDownIcon isOpen={subOpen} />
+          </span>
         </button>
 
         {subOpen && (
-          <div className="ml-3 pl-1 space-y-0.5 my-1">
+          <div className="ml-5 pl-2 border-l border-slate-200/80 space-y-0.5 my-1">
             {item.subItems.map((sub) => {
               const cleanSub = (sub.path || "").split("?")[0];
               const isChildActive =
@@ -292,6 +298,7 @@ function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false,
                       ? "bg-blue-600 text-white font-bold shadow-xs"
                       : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
                   }`}
+                  title={sub.label}
                 >
                   {SubIcon && (
                     <SubIcon className={`w-4 h-4 shrink-0 ${isChildActive ? "text-white" : "text-slate-400 group-hover:text-slate-600"}`} />
@@ -305,13 +312,6 @@ function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false,
       </div>
     );
   }
-
-  const baseClasses = `
-    sidebar-item group relative flex items-center gap-3.5 px-3.5 py-2.5 
-    rounded-xl transition-all duration-200 ease-out
-    ${depth > 0 ? "ml-3" : ""}
-    ${isDashboard ? "mt-1" : ""}
-  `;
 
   const activeClasses = active
     ? "bg-indigo-50/80 text-indigo-700 font-bold shadow-sm ring-1 ring-indigo-100/50"
@@ -329,14 +329,18 @@ function SidebarItem({ item, active, onNavigate, depth = 0, isDashboard = false,
     <Link
       to={item.path || "#"}
       onClick={onNavigate}
-      className={`${baseClasses} ${activeClasses}`}
+      className={`sidebar-item group relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all duration-200 ease-out text-left ${activeClasses} ${isDashboard ? "mt-1" : ""}`}
       aria-current={active ? "page" : undefined}
     >
       {accentBar}
-      <span className={`${iconClasses} transition-colors duration-200`}>
-        <item.icon className="w-5 h-5" />
-      </span>
-      <span className="flex-1 text-[14px] tracking-tight">{item.label}</span>
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <span className={`shrink-0 ${iconClasses} transition-colors duration-200 flex items-center justify-center w-5 h-5`}>
+          <item.icon className="w-5 h-5 shrink-0" />
+        </span>
+        <span className="text-[14px] font-medium tracking-tight truncate text-left" title={item.label}>
+          {item.label}
+        </span>
+      </div>
     </Link>
   );
 }
