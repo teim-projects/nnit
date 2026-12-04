@@ -260,7 +260,7 @@ export const InventoryService = {
         ...mr,
         id: Date.now(),
         mrNumber: `MR-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        requestDate: new Date().toISOString().split("T")[0],
+        requestDate: mr.requestDate || new Date().toISOString().split("T")[0],
         status: mr.status || "Pending"
       };
       updated = [newMr, ...list];
@@ -291,7 +291,7 @@ export const InventoryService = {
         ...po,
         id: Date.now(),
         poNumber: `PO-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        orderDate: new Date().toISOString().split("T")[0],
+        orderDate: po.orderDate || new Date().toISOString().split("T")[0],
         status: po.status || "Sent to Vendor"
       };
       updated = [newPo, ...list];
@@ -309,39 +309,65 @@ export const InventoryService = {
   getGRNs: () => getStored(STORAGE_KEYS.GRNS, SEED_GRNS),
   saveGRN: (grn) => {
     const list = InventoryService.getGRNs();
-    const newGrn = {
-      ...grn,
-      id: Date.now(),
-      grnNumber: `GRN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      receivedDate: new Date().toISOString().split("T")[0],
-      status: "Verified & Stored"
-    };
-    const updated = [newGrn, ...list];
+    const isDraft = grn.status === "Draft";
+    const existing = grn.id ? list.find((g) => g.id === grn.id) : null;
+    const alreadyPosted = Boolean(existing && (existing.stockPosted || existing.status !== "Draft"));
+    const shouldPostStock = !isDraft && !alreadyPosted;
+
+    let updated;
+    const targetStatus = isDraft ? "Draft" : "Verified & Stored";
+    if (existing) {
+      updated = list.map((item) =>
+        item.id === grn.id
+          ? {
+              ...item,
+              ...grn,
+              receivedDate: grn.receivedDate || item.receivedDate || new Date().toISOString().split("T")[0],
+              status: targetStatus,
+              stockPosted: alreadyPosted || !isDraft
+            }
+          : item
+      );
+    } else {
+      const newGrn = {
+        ...grn,
+        id: Date.now(),
+        grnNumber: `GRN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        receivedDate: grn.receivedDate || new Date().toISOString().split("T")[0],
+        status: targetStatus,
+        stockPosted: !isDraft
+      };
+      updated = [newGrn, ...list];
+    }
     setStored(STORAGE_KEYS.GRNS, updated);
 
-    // Auto increment stock in warehouse & stock records!
-    const products = InventoryService.getProducts();
-    const whId = grn.warehouseId || 1;
-    grn.items?.forEach((item) => {
-      const p = products.find((prod) => prod.sku === item.sku);
-      const qty = Number(item.acceptedQty) || Number(item.receivedQty) || 0;
-      if (p) {
-        p.stocks = p.stocks || {};
-        p.stocks[whId] = (Number(p.stocks[whId]) || 0) + qty;
-      }
-      InventoryService.adjustStockMovement(item.sku, { receiptDelta: qty, warehouseId: whId });
-    });
-    setStored(STORAGE_KEYS.PRODUCTS, products);
-
-    // If linked to PO, mark PO completed/partially received
-    if (grn.poNumber) {
-      const pos = InventoryService.getPurchaseOrders().map((po) => {
-        if (po.poNumber === grn.poNumber) {
-          return { ...po, status: "Completed" };
+    // Only increment stock when posting GRN for the first time (Draft GRNs do NOT affect stock)
+    if (shouldPostStock) {
+      const products = InventoryService.getProducts();
+      const whId = grn.warehouseId || 1;
+      grn.items?.forEach((item) => {
+        const p = products.find((prod) => prod.sku === item.sku);
+        const qty = Number(item.acceptedQty) || Number(item.receivedQty) || 0;
+        if (p && qty > 0) {
+          p.stocks = p.stocks || {};
+          p.stocks[whId] = (Number(p.stocks[whId]) || 0) + qty;
         }
-        return po;
+        if (qty > 0) {
+          InventoryService.adjustStockMovement(item.sku, { receiptDelta: qty, warehouseId: whId });
+        }
       });
-      setStored(STORAGE_KEYS.PURCHASE_ORDERS, pos);
+      setStored(STORAGE_KEYS.PRODUCTS, products);
+
+      // If linked to PO, mark PO completed
+      if (grn.poNumber) {
+        const pos = InventoryService.getPurchaseOrders().map((po) => {
+          if (po.poNumber === grn.poNumber) {
+            return { ...po, status: "Completed" };
+          }
+          return po;
+        });
+        setStored(STORAGE_KEYS.PURCHASE_ORDERS, pos);
+      }
     }
 
     return updated;
