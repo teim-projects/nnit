@@ -128,13 +128,25 @@ export default function InventoryProcurement() {
     setActiveTab(getTabFromPath(location.pathname));
   }, [location.pathname]);
 
-  const loadData = () => {
-    setVendors(InventoryService.getVendors());
-    setRequisitions(InventoryService.getRequisitions());
-    setPos(InventoryService.getPurchaseOrders());
-    setGrns(InventoryService.getGRNs());
-    setProducts(InventoryService.getProducts());
-    setWarehouses(InventoryService.getWarehouses());
+  const loadData = async () => {
+    try {
+      const [venList, mrList, poList, grnList, prodList, whList] = await Promise.all([
+        InventoryService.getVendors(),
+        InventoryService.getRequisitions(),
+        InventoryService.getPurchaseOrders(),
+        InventoryService.getGRNs(),
+        InventoryService.getProducts(),
+        InventoryService.getWarehouses()
+      ]);
+      setVendors(venList);
+      setRequisitions(mrList);
+      setPos(poList);
+      setGrns(grnList);
+      setProducts(prodList);
+      setWarehouses(whList);
+    } catch (err) {
+      console.error("Failed to load procurement data:", err);
+    }
   };
 
   useEffect(() => {
@@ -436,153 +448,168 @@ export default function InventoryProcurement() {
       confirmButtonColor: "#ef4444",
       cancelButtonColor: "#64748b",
       confirmButtonText: "Yes, delete it!"
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
-        if (activeTab === "vendors") {
-          InventoryService.deleteVendor(item.id);
-        } else if (activeTab === "requisitions") {
-          InventoryService.deleteRequisition(item.id);
-        } else if (activeTab === "pos") {
-          InventoryService.deletePurchaseOrder(item.id);
-        } else if (activeTab === "grn") {
-          InventoryService.deleteGRN(item.id);
-        }
+        try {
+          if (activeTab === "vendors") {
+            await InventoryService.deleteVendor(item.id);
+          } else if (activeTab === "requisitions") {
+            await InventoryService.deleteRequisition(item.id);
+          } else if (activeTab === "pos") {
+            await InventoryService.deletePurchaseOrder(item.id);
+          } else if (activeTab === "grn") {
+            await InventoryService.deleteGRN(item.id);
+          }
 
-        loadData();
-        Swal.fire({
-          icon: "success",
-          title: "Deleted!",
-          text: `${itemName} has been deleted.`,
-          timer: 1500,
-          showConfirmButton: false
-        });
+          await loadData();
+          Swal.fire({
+            icon: "success",
+            title: "Deleted!",
+            text: `${itemName} has been deleted.`,
+            timer: 1500,
+            showConfirmButton: false
+          });
+        } catch (err) {
+          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+          Swal.fire("Delete Failed", msg || "Could not delete record.", "error");
+        }
       }
     });
   };
 
-  const handleSave = (e, saveMode = "submit") => {
+  const handleSave = async (e, saveMode = "submit") => {
     if (e && e.preventDefault) e.preventDefault();
     const isDraft = saveMode === "draft";
 
-    if (activeTab === "vendors") {
-      if (!formData.name?.trim() || !formData.code?.trim()) {
-        Swal.fire("Required Fields", "Please fill Company Name and Vendor Code.", "warning");
-        return;
-      }
-      InventoryService.saveVendor({ ...formData, ...(isEditing ? { id: editingId } : {}) });
-    } else if (activeTab === "requisitions") {
-      if (!formData.requestedBy?.trim()) {
-        Swal.fire("Required Field", "Please enter Requested By.", "warning");
-        return;
-      }
-      if (!isDraft && mrItems.length === 0) {
-        Swal.fire("Items Required", "Please add at least one product before submitting.", "warning");
-        return;
-      }
-      const combinedDeptProj =
-        [formData.department, formData.project, formData.site].filter(Boolean).join(" / ") ||
-        formData.departmentProject ||
-        "General";
-      const nextStatus = isDraft
-        ? "Draft"
-        : isEditing && formData.status === "Approved"
-        ? "Approved"
-        : "Pending";
+    try {
+      if (activeTab === "vendors") {
+        if (!formData.name?.trim() || !formData.code?.trim()) {
+          Swal.fire("Required Fields", "Please fill Company Name and Vendor Code.", "warning");
+          return;
+        }
+        await InventoryService.saveVendor({ ...formData, ...(isEditing ? { id: editingId } : {}) });
+      } else if (activeTab === "requisitions") {
+        if (!formData.requestedBy?.trim()) {
+          Swal.fire("Required Field", "Please enter Requested By.", "warning");
+          return;
+        }
+        if (!isDraft && mrItems.length === 0) {
+          Swal.fire("Items Required", "Please add at least one product before submitting.", "warning");
+          return;
+        }
+        const combinedDeptProj =
+          [formData.department, formData.project, formData.site].filter(Boolean).join(" / ") ||
+          formData.departmentProject ||
+          "General";
+        const nextStatus = isDraft
+          ? "Draft"
+          : isEditing && formData.status === "Approved"
+          ? "Approved"
+          : "Pending";
 
-      InventoryService.saveRequisition({
-        ...formData,
-        departmentProject: combinedDeptProj,
-        status: nextStatus,
-        ...(isEditing ? { id: editingId } : {}),
-        items: mrItems
-      });
-    } else if (activeTab === "pos") {
-      if (!isDraft && !formData.vendorId && !formData.vendorName) {
-        Swal.fire("Select Vendor", "Please select a vendor before submitting the Purchase Order.", "warning");
-        return;
-      }
-      if (!isDraft && poItems.length === 0) {
-        Swal.fire("Line Items Required", "Please add at least one line item before submitting the PO.", "warning");
-        return;
-      }
-      const enrichedItems = poItems.map((item) => {
-        const { taxable, gstRate, gstAmount, total } = computePoLine(item);
-        return {
-          ...item,
-          taxRate: gstRate,
-          taxableAmount: Number(taxable.toFixed(2)),
-          gstAmount: Number(gstAmount.toFixed(2)),
-          lineTotal: Number(total.toFixed(2))
-        };
-      });
-      const nextStatus = isDraft
-        ? "Draft"
-        : isEditing && formData.status && formData.status !== "Draft"
-        ? formData.status
-        : "Sent to Vendor";
+        await InventoryService.saveRequisition({
+          ...formData,
+          departmentProject: combinedDeptProj,
+          status: nextStatus,
+          ...(isEditing ? { id: editingId } : {}),
+          items: mrItems
+        });
+      } else if (activeTab === "pos") {
+        if (!isDraft && !formData.vendorId && !formData.vendorName) {
+          Swal.fire("Select Vendor", "Please select a vendor before submitting the Purchase Order.", "warning");
+          return;
+        }
+        if (!isDraft && poItems.length === 0) {
+          Swal.fire("Line Items Required", "Please add at least one line item before submitting the PO.", "warning");
+          return;
+        }
+        const enrichedItems = poItems.map((item) => {
+          const { taxable, gstRate, gstAmount, total } = computePoLine(item);
+          return {
+            ...item,
+            taxRate: gstRate,
+            taxableAmount: Number(taxable.toFixed(2)),
+            gstAmount: Number(gstAmount.toFixed(2)),
+            lineTotal: Number(total.toFixed(2))
+          };
+        });
+        const nextStatus = isDraft
+          ? "Draft"
+          : isEditing && formData.status && formData.status !== "Draft"
+          ? formData.status
+          : "Sent to Vendor";
 
-      InventoryService.savePurchaseOrder({
-        ...formData,
-        status: nextStatus,
-        notes: formData.referenceProject || formData.notes || "",
-        ...(isEditing ? { id: editingId } : {}),
-        subtotal: Number(poTotals.subtotal.toFixed(2)),
-        cgst: Number((poTotals.gst / 2).toFixed(2)),
-        sgst: Number((poTotals.gst / 2).toFixed(2)),
-        tax: Number(poTotals.gst.toFixed(2)),
-        total: Number(poTotals.grandTotal.toFixed(2)),
-        items: enrichedItems
-      });
-    } else if (activeTab === "grn") {
-      if (!isDraft && grnItems.length === 0) {
-        Swal.fire("No Items", "Please select a PO or add at least one item before posting GRN.", "warning");
-        return;
-      }
-      const enrichedGrnItems = grnItems.map((it) => {
-        const rec = Math.max(0, Number(it.receivedQty) || 0);
-        const acc = Math.min(rec, Math.max(0, Number(it.acceptedQty) || 0));
-        const rej = Math.max(0, rec - acc);
-        const rate = Number(it.rate ?? 0) || 0;
-        return {
-          ...it,
-          receivedQty: rec,
-          acceptedQty: acc,
-          rejectedQty: rej,
-          rate,
-          amount: Number((acc * rate).toFixed(2))
-        };
-      });
+        await InventoryService.savePurchaseOrder({
+          ...formData,
+          status: nextStatus,
+          notes: formData.referenceProject || formData.notes || "",
+          ...(isEditing ? { id: editingId } : {}),
+          subtotal: Number(poTotals.subtotal.toFixed(2)),
+          cgst: Number((poTotals.gst / 2).toFixed(2)),
+          sgst: Number((poTotals.gst / 2).toFixed(2)),
+          tax: Number(poTotals.gst.toFixed(2)),
+          total: Number(poTotals.grandTotal.toFixed(2)),
+          items: enrichedItems
+        });
+      } else if (activeTab === "grn") {
+        if (!isDraft && grnItems.length === 0) {
+          Swal.fire("No Items", "Please select a PO or add at least one item before posting GRN.", "warning");
+          return;
+        }
+        const enrichedGrnItems = grnItems.map((it) => {
+          const rec = Math.max(0, Number(it.receivedQty) || 0);
+          const acc = Math.min(rec, Math.max(0, Number(it.acceptedQty) || 0));
+          const rej = Math.max(0, rec - acc);
+          const rate = Number(it.rate ?? 0) || 0;
+          return {
+            ...it,
+            receivedQty: rec,
+            acceptedQty: acc,
+            rejectedQty: rej,
+            rate,
+            amount: Number((acc * rate).toFixed(2))
+          };
+        });
 
-      InventoryService.saveGRN({
-        ...formData,
-        status: isDraft ? "Draft" : "Verified & Stored",
-        totalValue: Number(grnTotalValue.toFixed(2)),
-        ...(isEditing ? { id: editingId } : {}),
-        items: enrichedGrnItems
+        await InventoryService.saveGRN({
+          ...formData,
+          status: isDraft ? "Draft" : "Verified & Stored",
+          totalValue: Number(grnTotalValue.toFixed(2)),
+          ...(isEditing ? { id: editingId } : {}),
+          items: enrichedGrnItems
+        });
+      }
+
+      await loadData();
+      setModalOpen(false);
+      Swal.fire({
+        icon: "success",
+        title: isDraft
+          ? "Saved as Draft!"
+          : isEditing
+          ? "Updated Successfully!"
+          : activeTab === "grn"
+          ? "GRN Posted & Warehouse Stock Increased!"
+          : "Submitted Successfully!",
+        timer: 1600,
+        showConfirmButton: false
       });
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Save Failed", msg || "Could not save record to database.", "error");
     }
-
-    loadData();
-    setModalOpen(false);
-    Swal.fire({
-      icon: "success",
-      title: isDraft
-        ? "Saved as Draft!"
-        : isEditing
-        ? "Updated Successfully!"
-        : activeTab === "grn"
-        ? "GRN Posted & Warehouse Stock Increased!"
-        : "Submitted Successfully!",
-      timer: 1600,
-      showConfirmButton: false
-    });
   };
 
   // Convert Requisition to PO
-  const handleApproveMR = (mrId) => {
-    InventoryService.updateRequisitionStatus(mrId, "Approved");
-    loadData();
-    Swal.fire("Approved!", "Material Requisition approved for purchasing.", "success");
+  const handleApproveMR = async (mrId) => {
+    try {
+      await InventoryService.updateRequisitionStatus(mrId, "Approved");
+      await loadData();
+      Swal.fire("Approved!", "Material Requisition approved for purchasing.", "success");
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Error", msg || "Could not approve requisition.", "error");
+    }
   };
 
   // Quick 1-Click Receive GRN from PO

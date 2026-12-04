@@ -34,23 +34,31 @@ export default function StockSummaryPage() {
   // Pop-off Low Stock Alert Modal
   const [showLowStockModal, setShowLowStockModal] = useState(false);
 
-  const loadData = () => {
+  const loadData = async () => {
     setIsRefreshing(true);
-    setWarehouses(InventoryService.getWarehouses());
-    setCategories(InventoryService.getCategories());
-    const data = InventoryService.getStockSummary(warehouseFilter, categoryFilter, statusFilter, search);
-    const unFiltered = InventoryService.getStockSummary(warehouseFilter, categoryFilter, "all", "");
-    setStockList(data);
-    setAllStockList(unFiltered);
+    try {
+      const [whList, catList, data, unFiltered] = await Promise.all([
+        InventoryService.getWarehouses(),
+        InventoryService.getCategories(),
+        InventoryService.getStockSummary(warehouseFilter, categoryFilter, statusFilter, search),
+        InventoryService.getStockSummary(warehouseFilter, categoryFilter, "all", "")
+      ]);
+      setWarehouses(whList);
+      setCategories(catList);
+      setStockList(data);
+      setAllStockList(unFiltered);
 
-    // Pop off alert modal automatically on initial page visit if low stock items exist
-    const shortages = unFiltered.filter(i => i.status === "Low Stock" || i.status === "Out of Stock");
-    if (shortages.length > 0 && !sessionStorage.getItem("nnit_stock_alert_popped")) {
-      setShowLowStockModal(true);
-      sessionStorage.setItem("nnit_stock_alert_popped", "true");
+      // Pop off alert modal automatically on initial page visit if low stock items exist
+      const shortages = unFiltered.filter(i => i.status === "Low Stock" || i.status === "Out of Stock");
+      if (shortages.length > 0 && !sessionStorage.getItem("nnit_stock_alert_popped")) {
+        setShowLowStockModal(true);
+        sessionStorage.setItem("nnit_stock_alert_popped", "true");
+      }
+    } catch (err) {
+      console.error("Failed to load stock summary:", err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 200);
     }
-
-    setTimeout(() => setIsRefreshing(false), 200);
   };
 
   useEffect(() => {

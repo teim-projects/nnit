@@ -6,7 +6,7 @@ from .views import (
     VendorViewSet, PurchaseOrderViewSet, GoodsReceiptNoteViewSet,
     MaterialRequisitionViewSet, MaterialTransferNoteViewSet,
     DeliveryChallanViewSet, MaterialReturnViewSet, StockAdjustmentViewSet,
-    BillOfMaterialsViewSet
+    BillOfMaterialsViewSet, PriceRevisionViewSet
 )
 
 router = DefaultRouter()
@@ -26,6 +26,7 @@ router.register(r'delivery-challans', DeliveryChallanViewSet)
 router.register(r'material-returns', MaterialReturnViewSet)
 router.register(r'stock-adjustments', StockAdjustmentViewSet)
 router.register(r'bom', BillOfMaterialsViewSet)
+router.register(r'price-revisions', PriceRevisionViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),

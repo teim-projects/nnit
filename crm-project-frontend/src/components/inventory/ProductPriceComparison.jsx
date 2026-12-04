@@ -72,12 +72,19 @@ export default function ProductPriceComparison({ defaultTab = "all" }) {
   });
   const [formSuccess, setFormSuccess] = useState("");
 
-  const refreshData = () => {
-    const intel = InventoryService.getPriceComparisonIntelligence();
-    setData(intel);
-    setCategories(InventoryService.getCategories());
-    if (intel.products.length > 0 && !selectedProductSku) {
-      setSelectedProductSku(intel.products[0].sku);
+  const refreshData = async () => {
+    try {
+      const [intel, cats] = await Promise.all([
+        InventoryService.getPriceComparisonIntelligence(),
+        InventoryService.getCategories()
+      ]);
+      setData(intel);
+      setCategories(cats);
+      if (intel.products.length > 0 && !selectedProductSku) {
+        setSelectedProductSku(intel.products[0].sku);
+      }
+    } catch (err) {
+      console.error("Failed to load price comparison data:", err);
     }
   };
 
@@ -166,35 +173,40 @@ export default function ProductPriceComparison({ defaultTab = "all" }) {
   }, [filteredProducts]);
 
   // Handle Add Revision Submit
-  const handleAddRevisionSubmit = (e) => {
+  const handleAddRevisionSubmit = async (e) => {
     e.preventDefault();
     if (!revisionForm.sku || !revisionForm.newPrice) return;
 
-    InventoryService.addPriceRevision({
-      sku: revisionForm.sku,
-      newPrice: revisionForm.newPrice,
-      reason: revisionForm.reason || "Periodic price adjustment",
-      changedBy: revisionForm.changedBy,
-      approvedBy: revisionForm.approvedBy,
-      refDoc: revisionForm.refDoc,
-      date: revisionForm.date
-    });
-
-    setFormSuccess("Price revision logged successfully!");
-    refreshData();
-    setTimeout(() => {
-      setFormSuccess("");
-      setAddModalOpen(false);
-      setRevisionForm({
-        sku: "",
-        newPrice: "",
-        reason: "",
-        changedBy: "Procurement Manager",
-        approvedBy: "Director Operations",
-        refDoc: "",
-        date: new Date().toISOString().split("T")[0]
+    try {
+      await InventoryService.addPriceRevision({
+        sku: revisionForm.sku,
+        newPrice: revisionForm.newPrice,
+        reason: revisionForm.reason || "Periodic price adjustment",
+        changedBy: revisionForm.changedBy,
+        approvedBy: revisionForm.approvedBy,
+        refDoc: revisionForm.refDoc,
+        date: revisionForm.date
       });
-    }, 800);
+
+      setFormSuccess("Price revision logged successfully!");
+      await refreshData();
+      setTimeout(() => {
+        setFormSuccess("");
+        setAddModalOpen(false);
+        setRevisionForm({
+          sku: "",
+          newPrice: "",
+          reason: "",
+          changedBy: "Procurement Manager",
+          approvedBy: "Director Operations",
+          refDoc: "",
+          date: new Date().toISOString().split("T")[0]
+        });
+      }, 600);
+    } catch (err) {
+      console.error("Failed to save price revision:", err);
+      alert("Failed to save price revision to database.");
+    }
   };
 
   // Open History Modal

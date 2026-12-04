@@ -1,683 +1,964 @@
-// inventoryService.js - Parking Industry Inventory ERP Data Store & Service
+// inventoryService.js - Database-backed Inventory ERP Service (Django REST API)
 import axios from "axios";
 
 const BASE_API = import.meta.env.VITE_BASE_API_URL || "http://localhost:8000";
+const INV_API = `${BASE_API.replace(/\/$/, "")}/api/inventory`;
 
-const STORAGE_KEYS = {
-  CATEGORIES: "nnit_inv_categories_clean",
-  SUBCATEGORIES: "nnit_inv_subcategories_clean",
-  BRANDS: "nnit_inv_brands_clean",
-  UOMS: "nnit_inv_uoms_clean",
-  WAREHOUSES: "nnit_inv_warehouses_clean",
-  PRODUCTS: "nnit_inv_products_clean",
-  VENDORS: "nnit_inv_vendors_clean",
-  PURCHASE_ORDERS: "nnit_inv_purchase_orders_clean",
-  GRNS: "nnit_inv_grns_clean",
-  REQUISITIONS: "nnit_inv_requisitions_clean",
-  MTNS: "nnit_inv_mtns_clean",
-  DELIVERY_CHALLANS: "nnit_inv_delivery_challans_clean",
-  MATERIAL_RETURNS: "nnit_inv_returns_clean",
-  STOCK_ADJUSTMENTS: "nnit_inv_stock_adjustments_clean",
-  BOMS: "nnit_inv_boms_clean",
-  STOCK_RECORDS: "nnit_inv_stock_records_clean",
-  PRICE_REVISIONS: "nnit_inv_price_revisions_clean",
-  VENDOR_QUOTES: "nnit_inv_vendor_quotes_clean",
+const api = axios.create({
+  baseURL: INV_API,
+  headers: { "Content-Type": "application/json" }
+});
+
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("access");
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+function unwrapList(res) {
+  const data = res?.data;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.results)) return data.results;
+  return [];
+}
+
+function toIdOrNull(val) {
+  if (val === "" || val === null || val === undefined) return null;
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function toDateOrNull(val) {
+  if (!val || typeof val !== "string" || !val.trim()) return null;
+  return val.trim();
+}
+
+/* ── Status & Priority Maps ── */
+const MR_STATUS_TO_UI = {
+  draft: "Draft",
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+  fulfilled: "Fulfilled"
+};
+const MR_STATUS_TO_API = {
+  Draft: "draft",
+  Pending: "pending",
+  Approved: "approved",
+  Rejected: "rejected",
+  Fulfilled: "fulfilled"
 };
 
-// Automatic one-time cleanup of all previous inventory mock data in user browser
-if (typeof window !== "undefined" && window.localStorage) {
-  try {
-    const CLEAN_KEY = "nnit_inventory_cleaned_all_2026";
-    if (localStorage.getItem(CLEAN_KEY) !== "true") {
-      Object.keys(localStorage).forEach((k) => {
-        if (k.startsWith("nnit_inv_") || k.startsWith("krishna_inv_")) {
-          localStorage.removeItem(k);
-        }
-      });
-      Object.values(STORAGE_KEYS).forEach((k) => {
-        localStorage.setItem(k, JSON.stringify([]));
-      });
-      localStorage.setItem(CLEAN_KEY, "true");
-    }
-  } catch (e) {
-    console.error("Storage clean error:", e);
-  }
+const MR_PRIORITY_TO_UI = {
+  low: "Low",
+  medium: "Medium",
+  normal: "Normal",
+  high: "High",
+  urgent: "Urgent"
+};
+
+const PO_STATUS_TO_UI = {
+  draft: "Draft",
+  sent: "Sent to Vendor",
+  partially_received: "Partially Received",
+  completed: "Completed",
+  cancelled: "Cancelled"
+};
+const PO_STATUS_TO_API = {
+  Draft: "draft",
+  "Sent to Vendor": "sent",
+  "Partially Received": "partially_received",
+  Completed: "completed",
+  Cancelled: "cancelled"
+};
+
+/* ── Model Normalizers (API -> Frontend UI Shape) ── */
+function mapCategory(c) {
+  return {
+    id: c.id,
+    name: c.name,
+    code: c.code,
+    description: c.description || "",
+    status: c.is_active === false ? "Inactive" : "Active",
+    subcategoriesCount: c.subcategories_count || 0
+  };
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
-   INITIAL DATA SEED (Clean & Empty)
-   ────────────────────────────────────────────────────────────────────────── */
-const SEED_UOMS = [];
-const SEED_BRANDS = [];
-const SEED_CATEGORIES = [];
-const SEED_SUBCATEGORIES = [];
-const SEED_WAREHOUSES = [];
-const SEED_VENDORS = [];
-const SEED_PRODUCTS = [];
-const SEED_BOMS = [];
-const SEED_PURCHASE_ORDERS = [];
-const SEED_GRNS = [];
-const SEED_REQUISITIONS = [];
-const SEED_MTNS = [];
-const SEED_DELIVERY_CHALLANS = [];
-const SEED_RETURNS = [];
-const SEED_ADJUSTMENTS = [];
-export const SEED_STOCK_RECORDS = [];
-const SEED_PRICE_REVISIONS = [];
-const SEED_VENDOR_QUOTES = [];
-
-/* ──────────────────────────────────────────────────────────────────────────
-   HELPER UTILITIES TO LOAD & SAVE FROM LOCAL STORAGE
-   ────────────────────────────────────────────────────────────────────────── */
-function getStored(key, defaultData) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) {
-      localStorage.setItem(key, JSON.stringify(defaultData));
-      return defaultData;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return defaultData;
-  }
+function mapSubCategory(s) {
+  return {
+    id: s.id,
+    name: s.name,
+    code: s.code,
+    categoryId: s.category,
+    categoryName: s.category_name || "",
+    description: s.description || "",
+    status: s.is_active === false ? "Inactive" : "Active"
+  };
 }
 
-function setStored(key, data) {
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch (e) {
-    console.error("Failed to store key:", key, e);
-  }
+function mapBrand(b) {
+  return {
+    id: b.id,
+    name: b.name,
+    code: b.code || "",
+    country: b.country || "India",
+    website: b.website || "",
+    status: b.is_active === false ? "Inactive" : "Active"
+  };
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
-   INVENTORY SERVICE API IMPLEMENTATION
-   ────────────────────────────────────────────────────────────────────────── */
+function mapUOM(u) {
+  return {
+    id: u.id,
+    name: u.name,
+    code: u.code,
+    precision: u.precision ?? 0,
+    status: u.is_active === false ? "Inactive" : "Active"
+  };
+}
+
+function mapWarehouse(w) {
+  return {
+    id: w.id,
+    name: w.name,
+    code: w.code,
+    address: w.address || "",
+    city: w.city || "",
+    state: w.state || "Maharashtra",
+    manager: w.manager_name || "",
+    phone: w.manager_phone || "",
+    isPrimary: Boolean(w.is_primary),
+    status: w.is_active === false ? "Inactive" : "Active"
+  };
+}
+
+function mapProduct(p) {
+  const stocks = {};
+  const reserved = {};
+  (p.warehouse_stocks || []).forEach((ws) => {
+    stocks[ws.warehouse] = Number(ws.on_hand_quantity) || 0;
+    reserved[ws.warehouse] = Number(ws.allocated_quantity) || 0;
+  });
+
+  return {
+    id: p.id,
+    sku: p.sku,
+    name: p.name,
+    itemType: p.item_type || "component",
+    categoryId: p.category,
+    category: p.category_name || "",
+    subCategoryId: p.sub_category,
+    subCategory: p.sub_category_name || "",
+    brandId: p.brand,
+    brand: p.brand_name || "",
+    uomId: p.uom,
+    uom: p.uom_code || "PCS",
+    costPrice: Number(p.cost_price) || 0,
+    sellingPrice: Number(p.selling_price) || 0,
+    gstRate: Number(p.gst_rate ?? 18),
+    minStock: Number(p.min_stock_level) || 5,
+    reorderQty: Number(p.reorder_quantity) || 10,
+    barcode: p.barcode || "",
+    description: p.description || "",
+    stocks,
+    reserved,
+    warehouseStocks: p.warehouse_stocks || [],
+    priceRevisions: p.price_revisions || [],
+    status: p.is_active === false ? "Inactive" : "Active"
+  };
+}
+
+function mapVendor(v) {
+  return {
+    id: v.id,
+    name: v.name,
+    code: v.code,
+    gstin: v.gstin || "",
+    contactPerson: v.contact_person || "",
+    email: v.email || "",
+    phone: v.phone || "",
+    address: v.address || "",
+    city: v.city || "",
+    state: v.state || "Maharashtra",
+    paymentTerms: v.payment_terms || "Net 30 Days",
+    rating: Number(v.rating ?? 4.5),
+    status: v.is_active === false ? "Inactive" : "Active"
+  };
+}
+
+function mapRequisition(mr) {
+  return {
+    id: mr.id,
+    mrNumber: mr.mr_number,
+    requestedBy: mr.requested_by,
+    departmentProject: mr.department_project || [mr.department, mr.project, mr.site].filter(Boolean).join(" / "),
+    department: mr.department || "",
+    project: mr.project || "",
+    site: mr.site || "",
+    warehouseId: mr.warehouse || "",
+    warehouseName: mr.warehouse_name || "",
+    requestDate: mr.request_date || "",
+    requiredDate: mr.required_date || "",
+    priority: MR_PRIORITY_TO_UI[mr.priority] || mr.priority || "Medium",
+    status: MR_STATUS_TO_UI[mr.status] || mr.status || "Pending",
+    purpose: mr.purpose || "",
+    items: (mr.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      uom: it.uom || "NOS",
+      qty: Number(it.quantity) || 0,
+      notes: it.notes || ""
+    }))
+  };
+}
+
+function mapPurchaseOrder(po) {
+  return {
+    id: po.id,
+    poNumber: po.po_number,
+    vendorId: po.vendor || "",
+    vendorName: po.vendor_name || "",
+    warehouseId: po.warehouse || "",
+    warehouseName: po.warehouse_name || "",
+    orderDate: po.order_date || "",
+    expectedDate: po.expected_delivery_date || "",
+    referenceProject: po.reference_project || "",
+    status: PO_STATUS_TO_UI[po.status] || po.status || "Sent to Vendor",
+    subtotal: Number(po.subtotal) || 0,
+    cgst: Number(po.cgst_amount) || 0,
+    sgst: Number(po.sgst_amount) || 0,
+    tax: Number(po.tax_amount) || 0,
+    total: Number(po.total_amount) || 0,
+    notes: po.notes || "",
+    items: (po.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      uom: it.uom || "NOS",
+      orderedQty: Number(it.ordered_quantity) || 0,
+      receivedQty: Number(it.received_quantity) || 0,
+      unitPrice: Number(it.unit_price) || 0,
+      discountPercent: Number(it.discount_percent) || 0,
+      taxableAmount: Number(it.taxable_amount) || 0,
+      taxRate: Number(it.tax_rate ?? 18),
+      gstAmount: Number(it.gst_amount) || 0,
+      lineTotal: Number(it.total_price) || 0
+    }))
+  };
+}
+
+function mapGRN(g) {
+  return {
+    id: g.id,
+    grnNumber: g.grn_number,
+    po: g.po || null,
+    poNumber: g.po_number || "",
+    vendor: g.vendor || null,
+    vendorName: g.vendor_name || "",
+    warehouseId: g.warehouse || "",
+    warehouseName: g.warehouse_name || "",
+    receivedDate: g.received_date || "",
+    challanNo: g.invoice_challan_no || "",
+    invoiceDate: g.invoice_date || "",
+    receivedBy: g.received_by || "",
+    notes: g.notes || "",
+    totalValue: Number(g.total_value) || 0,
+    stockPosted: Boolean(g.stock_posted),
+    status: g.status === "draft" ? "Draft" : "Verified & Stored",
+    items: (g.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      uom: it.uom || "NOS",
+      poQty: Number(it.po_quantity) || 0,
+      receivedQty: Number(it.received_quantity) || 0,
+      acceptedQty: Number(it.accepted_quantity) || 0,
+      rejectedQty: Number(it.rejected_quantity) || 0,
+      rate: Number(it.rate) || 0,
+      amount: Number(it.amount) || 0,
+      remarks: it.remarks || ""
+    }))
+  };
+}
+
+function mapMTN(m) {
+  return {
+    id: m.id,
+    mtnNumber: m.mtn_number,
+    date: m.date || "",
+    sourceWarehouseId: m.source_warehouse,
+    sourceWarehouse: m.source_warehouse_name || "",
+    destinationWarehouseId: m.destination_warehouse,
+    destinationWarehouse: m.destination_warehouse_name || "",
+    purpose: m.purpose || "",
+    approvedBy: m.approved_by || "",
+    transferType: m.transfer_type || "mtn",
+    status: m.status === "in_transit" ? "In Transit" : m.status,
+    notes: m.notes || "",
+    items: (m.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      qty: Number(it.quantity) || 0
+    }))
+  };
+}
+
+function mapDC(d) {
+  return {
+    id: d.id,
+    dcNumber: d.dc_number,
+    dispatchDate: d.dispatch_date || "",
+    customerName: d.customer_name || "",
+    siteName: d.site_name || "",
+    dispatchWarehouseId: d.dispatch_warehouse,
+    dispatchWarehouse: d.dispatch_warehouse_name || "",
+    vehicleNumber: d.vehicle_number || "",
+    transporter: d.transporter || "",
+    status: d.status === "dispatched" ? "Dispatched" : d.status,
+    notes: d.notes || "",
+    items: (d.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      qty: Number(it.quantity) || 0
+    }))
+  };
+}
+
+function mapMaterialReturn(r) {
+  return {
+    id: r.id,
+    returnNumber: r.return_number,
+    returnDate: r.return_date || "",
+    sourceDescription: r.source_description || "",
+    receivingWarehouseId: r.receiving_warehouse,
+    receivingWarehouse: r.receiving_warehouse_name || "",
+    reason: r.reason || "",
+    status: r.status === "received" ? "Restocked" : r.status,
+    notes: r.notes || "",
+    items: (r.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      qty: Number(it.quantity) || 0
+    }))
+  };
+}
+
+function mapStockAdjustment(a) {
+  return {
+    id: a.id,
+    adjNumber: a.adjustment_number,
+    warehouseId: a.warehouse,
+    warehouseName: a.warehouse_name || "",
+    date: a.date || "",
+    adjustmentType: a.adjustment_type || "Physical Audit Reconciliation",
+    reason: a.reason || "",
+    adjustedBy: a.adjusted_by || "",
+    items: (a.items || []).map((it) => ({
+      id: it.id,
+      product: it.product,
+      sku: it.product_sku || "",
+      name: it.product_name || "",
+      systemQty: Number(it.system_quantity) || 0,
+      physicalQty: Number(it.physical_quantity) || 0,
+      diff: Number(it.difference_quantity) || 0,
+      reason: it.reason || ""
+    }))
+  };
+}
+
+function mapBOM(b) {
+  return {
+    id: b.id,
+    bomNumber: b.bom_number,
+    finishedProductId: b.finished_product,
+    finishedProductSku: b.finished_product_sku || "",
+    finishedProductName: b.finished_product_name || "",
+    category: b.category || "",
+    name: b.name,
+    version: b.version || "V1",
+    laborCost: Number(b.labor_cost) || 0,
+    status: b.status || "Active",
+    notes: b.notes || "",
+    createdAt: b.created_at ? String(b.created_at).split("T")[0] : "",
+    updatedAt: b.updated_at ? String(b.updated_at).split("T")[0] : "",
+    versions: Array.isArray(b.versions_json) ? b.versions_json : [],
+    components: (b.components || []).map((c) => ({
+      id: c.id,
+      componentProduct: c.component_product,
+      sku: c.component_sku || "",
+      name: c.component_name || "",
+      qty: Number(c.required_quantity) || 0,
+      uom: c.uom_code || "PCS",
+      unitCost: Number(c.unit_cost) || 0,
+      notes: c.notes || ""
+    }))
+  };
+}
+
+async function resolveWarehouseId(idOrName) {
+  const numId = toIdOrNull(idOrName);
+  if (numId) return numId;
+  const warehouses = await InventoryService.getWarehouses();
+  if (typeof idOrName === "string" && idOrName.trim()) {
+    const found = warehouses.find((w) => w.name === idOrName.trim());
+    if (found) return found.id;
+  }
+  return warehouses[0]?.id || null;
+}
+
 export const InventoryService = {
-  // Clear all inventory data across all tables
-  clearAllInventory: () => {
-    Object.values(STORAGE_KEYS).forEach((k) => {
-      localStorage.setItem(k, JSON.stringify([]));
-    });
-    return true;
+  // ── Masters: Categories ──
+  getCategories: async () => {
+    const res = await api.get("/categories/");
+    return unwrapList(res).map(mapCategory);
   },
-  // Masters: Categories
-  getCategories: () => getStored(STORAGE_KEYS.CATEGORIES, SEED_CATEGORIES),
-  saveCategory: (cat) => {
-    const list = InventoryService.getCategories();
-    let updated;
+  saveCategory: async (cat) => {
+    const payload = {
+      name: cat.name,
+      code: cat.code,
+      description: cat.description || "",
+      is_active: cat.status !== "Inactive"
+    };
     if (cat.id) {
-      updated = list.map((item) => (item.id === cat.id ? { ...item, ...cat } : item));
+      await api.patch(`/categories/${cat.id}/`, payload);
     } else {
-      const newCat = { ...cat, id: Date.now() };
-      updated = [newCat, ...list];
+      await api.post("/categories/", payload);
     }
-    setStored(STORAGE_KEYS.CATEGORIES, updated);
-    return updated;
+    return InventoryService.getCategories();
   },
-  deleteCategory: (id) => {
-    const list = InventoryService.getCategories().filter((c) => c.id !== id);
-    setStored(STORAGE_KEYS.CATEGORIES, list);
-    return list;
+  deleteCategory: async (id) => {
+    await api.delete(`/categories/${id}/`);
+    return InventoryService.getCategories();
   },
 
-  // Masters: Subcategories
-  getSubCategories: () => getStored(STORAGE_KEYS.SUBCATEGORIES, SEED_SUBCATEGORIES),
-  saveSubCategory: (sub) => {
-    const list = InventoryService.getSubCategories();
-    let updated;
+  // ── Masters: Subcategories ──
+  getSubCategories: async () => {
+    const res = await api.get("/sub-categories/");
+    return unwrapList(res).map(mapSubCategory);
+  },
+  saveSubCategory: async (sub) => {
+    const payload = {
+      category: toIdOrNull(sub.categoryId ?? sub.category),
+      name: sub.name,
+      code: sub.code,
+      description: sub.description || "",
+      is_active: sub.status !== "Inactive"
+    };
     if (sub.id) {
-      updated = list.map((item) => (item.id === sub.id ? { ...item, ...sub } : item));
+      await api.patch(`/sub-categories/${sub.id}/`, payload);
     } else {
-      const newSub = { ...sub, id: Date.now() };
-      updated = [newSub, ...list];
+      await api.post("/sub-categories/", payload);
     }
-    setStored(STORAGE_KEYS.SUBCATEGORIES, updated);
-    return updated;
+    return InventoryService.getSubCategories();
   },
-  deleteSubCategory: (id) => {
-    const list = InventoryService.getSubCategories().filter((s) => s.id !== id);
-    setStored(STORAGE_KEYS.SUBCATEGORIES, list);
-    return list;
+  deleteSubCategory: async (id) => {
+    await api.delete(`/sub-categories/${id}/`);
+    return InventoryService.getSubCategories();
   },
 
-  // Masters: Brands
-  getBrands: () => getStored(STORAGE_KEYS.BRANDS, SEED_BRANDS),
-  saveBrand: (b) => {
-    const list = InventoryService.getBrands();
-    let updated;
+  // ── Masters: Brands ──
+  getBrands: async () => {
+    const res = await api.get("/brands/");
+    return unwrapList(res).map(mapBrand);
+  },
+  saveBrand: async (b) => {
+    const payload = {
+      name: b.name,
+      code: b.code || "",
+      country: b.country || "India",
+      website: b.website || "",
+      is_active: b.status !== "Inactive"
+    };
     if (b.id) {
-      updated = list.map((item) => (item.id === b.id ? { ...item, ...b } : item));
+      await api.patch(`/brands/${b.id}/`, payload);
     } else {
-      const newB = { ...b, id: Date.now() };
-      updated = [newB, ...list];
+      await api.post("/brands/", payload);
     }
-    setStored(STORAGE_KEYS.BRANDS, updated);
-    return updated;
+    return InventoryService.getBrands();
   },
-  deleteBrand: (id) => {
-    const list = InventoryService.getBrands().filter((b) => b.id !== id);
-    setStored(STORAGE_KEYS.BRANDS, list);
-    return list;
+  deleteBrand: async (id) => {
+    await api.delete(`/brands/${id}/`);
+    return InventoryService.getBrands();
   },
 
-  // Masters: Units (UOM)
-  getUOMs: () => getStored(STORAGE_KEYS.UOMS, SEED_UOMS),
-  saveUOM: (u) => {
-    const list = InventoryService.getUOMs();
-    let updated;
+  // ── Masters: Units (UOM) ──
+  getUOMs: async () => {
+    const res = await api.get("/uom/");
+    return unwrapList(res).map(mapUOM);
+  },
+  saveUOM: async (u) => {
+    const payload = {
+      name: u.name,
+      code: u.code,
+      precision: Number(u.precision) || 0,
+      is_active: u.status !== "Inactive"
+    };
     if (u.id) {
-      updated = list.map((item) => (item.id === u.id ? { ...item, ...u } : item));
+      await api.patch(`/uom/${u.id}/`, payload);
     } else {
-      const newU = { ...u, id: Date.now() };
-      updated = [newU, ...list];
+      await api.post("/uom/", payload);
     }
-    setStored(STORAGE_KEYS.UOMS, updated);
-    return updated;
+    return InventoryService.getUOMs();
   },
-  deleteUOM: (id) => {
-    const list = InventoryService.getUOMs().filter((u) => u.id !== id);
-    setStored(STORAGE_KEYS.UOMS, list);
-    return list;
+  deleteUOM: async (id) => {
+    await api.delete(`/uom/${id}/`);
+    return InventoryService.getUOMs();
   },
 
-  // Masters: Warehouses
-  getWarehouses: () => getStored(STORAGE_KEYS.WAREHOUSES, SEED_WAREHOUSES),
-  saveWarehouse: (wh) => {
-    const list = InventoryService.getWarehouses();
-    let updated;
+  // ── Masters: Warehouses ──
+  getWarehouses: async () => {
+    const res = await api.get("/warehouses/");
+    return unwrapList(res).map(mapWarehouse);
+  },
+  saveWarehouse: async (wh) => {
+    const payload = {
+      name: wh.name,
+      code: wh.code,
+      address: wh.address || "",
+      city: wh.city || "",
+      state: wh.state || "Maharashtra",
+      manager_name: wh.manager || "",
+      manager_phone: wh.phone || "",
+      is_primary: Boolean(wh.isPrimary),
+      is_active: wh.status !== "Inactive"
+    };
     if (wh.id) {
-      updated = list.map((item) => (item.id === wh.id ? { ...item, ...wh } : item));
+      await api.patch(`/warehouses/${wh.id}/`, payload);
     } else {
-      const newWh = { ...wh, id: Date.now() };
-      updated = [newWh, ...list];
+      await api.post("/warehouses/", payload);
     }
-    setStored(STORAGE_KEYS.WAREHOUSES, updated);
-    return updated;
+    return InventoryService.getWarehouses();
   },
-  deleteWarehouse: (id) => {
-    const list = InventoryService.getWarehouses().filter((w) => w.id !== id);
-    setStored(STORAGE_KEYS.WAREHOUSES, list);
-    return list;
+  deleteWarehouse: async (id) => {
+    await api.delete(`/warehouses/${id}/`);
+    return InventoryService.getWarehouses();
   },
 
-  // Masters: Products
-  getProducts: () => {
-    return getStored(STORAGE_KEYS.PRODUCTS, []);
+  // ── Masters: Products ──
+  getProducts: async () => {
+    const res = await api.get("/products/");
+    return unwrapList(res).map(mapProduct);
   },
-  saveProduct: (prod) => {
-    const list = InventoryService.getProducts();
-    let updated;
+  saveProduct: async (prod) => {
+    const payload = {
+      sku: prod.sku,
+      name: prod.name,
+      item_type: prod.itemType || "component",
+      category: toIdOrNull(prod.categoryId),
+      sub_category: toIdOrNull(prod.subCategoryId),
+      brand: toIdOrNull(prod.brandId),
+      uom: toIdOrNull(prod.uomId),
+      category_label: prod.category || "",
+      sub_category_label: prod.subCategory || "",
+      brand_label: prod.brand || "",
+      uom_label: prod.uom || "",
+      cost_price: Number(prod.costPrice) || 0,
+      selling_price: Number(prod.sellingPrice) || 0,
+      gst_rate: Number(prod.gstRate ?? 18),
+      min_stock_level: Number(prod.minStock) || 5,
+      reorder_quantity: Number(prod.reorderQty) || 10,
+      barcode: prod.barcode || "",
+      description: prod.description || "",
+      is_active: prod.status !== "Inactive"
+    };
     if (prod.id) {
-      updated = list.map((item) => (item.id === prod.id ? { ...item, ...prod } : item));
+      await api.patch(`/products/${prod.id}/`, payload);
     } else {
-      const newProd = {
-        ...prod,
-        id: Date.now(),
-        stocks: prod.stocks || { 1: 10, 2: 5, 3: 2, 4: 0 },
-        reserved: prod.reserved || { 1: 0, 2: 0, 3: 0, 4: 0 }
-      };
-      updated = [newProd, ...list];
+      await api.post("/products/", payload);
     }
-    setStored(STORAGE_KEYS.PRODUCTS, updated);
-    return updated;
+    return InventoryService.getProducts();
   },
-  deleteProduct: (id) => {
-    const list = InventoryService.getProducts().filter((p) => p.id !== id);
-    setStored(STORAGE_KEYS.PRODUCTS, list);
-    return list;
+  deleteProduct: async (id) => {
+    await api.delete(`/products/${id}/`);
+    return InventoryService.getProducts();
   },
 
-  // Procurement: Vendors
-  getVendors: () => getStored(STORAGE_KEYS.VENDORS, SEED_VENDORS),
-  saveVendor: (ven) => {
-    const list = InventoryService.getVendors();
-    let updated;
+  // ── Procurement: Vendors ──
+  getVendors: async () => {
+    const res = await api.get("/vendors/");
+    return unwrapList(res).map(mapVendor);
+  },
+  saveVendor: async (ven) => {
+    const payload = {
+      name: ven.name,
+      code: ven.code,
+      gstin: ven.gstin || "",
+      contact_person: ven.contactPerson || "",
+      email: ven.email || "",
+      phone: ven.phone || "",
+      address: ven.address || "",
+      city: ven.city || "",
+      state: ven.state || "Maharashtra",
+      payment_terms: ven.paymentTerms || "Net 30 Days",
+      rating: Number(ven.rating ?? 4.5),
+      is_active: ven.status !== "Inactive"
+    };
     if (ven.id) {
-      updated = list.map((item) => (item.id === ven.id ? { ...item, ...ven } : item));
+      await api.patch(`/vendors/${ven.id}/`, payload);
     } else {
-      const newVen = { ...ven, id: Date.now() };
-      updated = [newVen, ...list];
+      await api.post("/vendors/", payload);
     }
-    setStored(STORAGE_KEYS.VENDORS, updated);
-    return updated;
+    return InventoryService.getVendors();
   },
-  deleteVendor: (id) => {
-    const list = InventoryService.getVendors().filter((v) => v.id !== id);
-    setStored(STORAGE_KEYS.VENDORS, list);
-    return list;
+  deleteVendor: async (id) => {
+    await api.delete(`/vendors/${id}/`);
+    return InventoryService.getVendors();
   },
 
-  // Procurement: Material Requisition
-  getRequisitions: () => getStored(STORAGE_KEYS.REQUISITIONS, SEED_REQUISITIONS),
-  saveRequisition: (mr) => {
-    const list = InventoryService.getRequisitions();
-    let updated;
+  // ── Procurement: Material Requisitions ──
+  getRequisitions: async () => {
+    const res = await api.get("/material-requisitions/");
+    return unwrapList(res).map(mapRequisition);
+  },
+  saveRequisition: async (mr) => {
+    const warehouseId = await resolveWarehouseId(mr.warehouseId ?? mr.warehouseName);
+    const payload = {
+      requested_by: mr.requestedBy || "Store Team",
+      department_project:
+        mr.departmentProject ||
+        [mr.department, mr.project, mr.site].filter(Boolean).join(" / ") ||
+        "General",
+      department: mr.department || "",
+      project: mr.project || "",
+      site: mr.site || "",
+      warehouse: warehouseId,
+      request_date: toDateOrNull(mr.requestDate) || new Date().toISOString().split("T")[0],
+      required_date: toDateOrNull(mr.requiredDate),
+      priority: String(mr.priority || "medium").toLowerCase(),
+      status: MR_STATUS_TO_API[mr.status] || String(mr.status || "pending").toLowerCase(),
+      purpose: mr.purpose || "",
+      items_payload: (mr.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        uom: it.uom || "NOS",
+        quantity: Number(it.qty ?? it.quantity ?? 1),
+        notes: it.notes || ""
+      }))
+    };
     if (mr.id) {
-      updated = list.map((item) => (item.id === mr.id ? { ...item, ...mr } : item));
+      await api.patch(`/material-requisitions/${mr.id}/`, payload);
     } else {
-      const newMr = {
-        ...mr,
-        id: Date.now(),
-        mrNumber: `MR-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        requestDate: mr.requestDate || new Date().toISOString().split("T")[0],
-        status: mr.status || "Pending"
-      };
-      updated = [newMr, ...list];
+      await api.post("/material-requisitions/", payload);
     }
-    setStored(STORAGE_KEYS.REQUISITIONS, updated);
-    return updated;
+    return InventoryService.getRequisitions();
   },
-  updateRequisitionStatus: (id, status) => {
-    const list = InventoryService.getRequisitions().map((mr) => (mr.id === id ? { ...mr, status } : mr));
-    setStored(STORAGE_KEYS.REQUISITIONS, list);
-    return list;
+  updateRequisitionStatus: async (id, status) => {
+    await api.patch(`/material-requisitions/${id}/`, {
+      status: MR_STATUS_TO_API[status] || String(status).toLowerCase()
+    });
+    return InventoryService.getRequisitions();
   },
-  deleteRequisition: (id) => {
-    const list = InventoryService.getRequisitions().filter((mr) => mr.id !== id);
-    setStored(STORAGE_KEYS.REQUISITIONS, list);
-    return list;
+  deleteRequisition: async (id) => {
+    await api.delete(`/material-requisitions/${id}/`);
+    return InventoryService.getRequisitions();
   },
 
-  // Procurement: Purchase Orders
-  getPurchaseOrders: () => getStored(STORAGE_KEYS.PURCHASE_ORDERS, SEED_PURCHASE_ORDERS),
-  savePurchaseOrder: (po) => {
-    const list = InventoryService.getPurchaseOrders();
-    let updated;
+  // ── Procurement: Purchase Orders ──
+  getPurchaseOrders: async () => {
+    const res = await api.get("/purchase-orders/");
+    return unwrapList(res).map(mapPurchaseOrder);
+  },
+  savePurchaseOrder: async (po) => {
+    const warehouseId = await resolveWarehouseId(po.warehouseId ?? po.warehouseName);
+    const payload = {
+      vendor: toIdOrNull(po.vendorId),
+      warehouse: warehouseId,
+      order_date: toDateOrNull(po.orderDate) || new Date().toISOString().split("T")[0],
+      expected_delivery_date: toDateOrNull(po.expectedDate),
+      reference_project: po.referenceProject || "",
+      status: PO_STATUS_TO_API[po.status] || String(po.status || "sent").toLowerCase(),
+      subtotal: Number(po.subtotal) || 0,
+      cgst_amount: Number(po.cgst) || 0,
+      sgst_amount: Number(po.sgst) || 0,
+      tax_amount: Number(po.tax) || 0,
+      total_amount: Number(po.total) || 0,
+      notes: po.notes || "",
+      items_payload: (po.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        uom: it.uom || "NOS",
+        ordered_quantity: Number(it.orderedQty ?? it.ordered_quantity ?? 1),
+        unit_price: Number(it.unitPrice ?? it.unit_price ?? 0),
+        discount_percent: Number(it.discountPercent ?? it.discount_percent ?? 0),
+        taxable_amount: Number(it.taxableAmount ?? it.taxable_amount ?? 0),
+        tax_rate: Number(it.taxRate ?? it.tax_rate ?? 18),
+        gst_amount: Number(it.gstAmount ?? it.gst_amount ?? 0),
+        total_price: Number(it.lineTotal ?? it.total_price ?? 0)
+      }))
+    };
     if (po.id) {
-      updated = list.map((item) => (item.id === po.id ? { ...item, ...po } : item));
+      await api.patch(`/purchase-orders/${po.id}/`, payload);
     } else {
-      const newPo = {
-        ...po,
-        id: Date.now(),
-        poNumber: `PO-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        orderDate: po.orderDate || new Date().toISOString().split("T")[0],
-        status: po.status || "Sent to Vendor"
-      };
-      updated = [newPo, ...list];
+      await api.post("/purchase-orders/", payload);
     }
-    setStored(STORAGE_KEYS.PURCHASE_ORDERS, updated);
-    return updated;
+    return InventoryService.getPurchaseOrders();
   },
-  deletePurchaseOrder: (id) => {
-    const list = InventoryService.getPurchaseOrders().filter((po) => po.id !== id);
-    setStored(STORAGE_KEYS.PURCHASE_ORDERS, list);
-    return list;
+  deletePurchaseOrder: async (id) => {
+    await api.delete(`/purchase-orders/${id}/`);
+    return InventoryService.getPurchaseOrders();
   },
 
-  // Procurement: GRN (Goods Receipt Note)
-  getGRNs: () => getStored(STORAGE_KEYS.GRNS, SEED_GRNS),
-  saveGRN: (grn) => {
-    const list = InventoryService.getGRNs();
-    const isDraft = grn.status === "Draft";
-    const existing = grn.id ? list.find((g) => g.id === grn.id) : null;
-    const alreadyPosted = Boolean(existing && (existing.stockPosted || existing.status !== "Draft"));
-    const shouldPostStock = !isDraft && !alreadyPosted;
-
-    let updated;
-    const targetStatus = isDraft ? "Draft" : "Verified & Stored";
-    if (existing) {
-      updated = list.map((item) =>
-        item.id === grn.id
-          ? {
-              ...item,
-              ...grn,
-              receivedDate: grn.receivedDate || item.receivedDate || new Date().toISOString().split("T")[0],
-              status: targetStatus,
-              stockPosted: alreadyPosted || !isDraft
-            }
-          : item
-      );
+  // ── Procurement: GRN (Goods Receipt Note) ──
+  getGRNs: async () => {
+    const res = await api.get("/grn/");
+    return unwrapList(res).map(mapGRN);
+  },
+  saveGRN: async (grn) => {
+    const warehouseId = await resolveWarehouseId(grn.warehouseId ?? grn.warehouseName);
+    let poId = toIdOrNull(grn.po);
+    let vendorId = toIdOrNull(grn.vendor);
+    if (!poId && grn.poNumber) {
+      const pos = await InventoryService.getPurchaseOrders();
+      const matchedPo = pos.find((p) => p.poNumber === grn.poNumber);
+      if (matchedPo) {
+        poId = matchedPo.id;
+        vendorId = vendorId || toIdOrNull(matchedPo.vendorId);
+      }
+    }
+    const isDraft = grn.status === "Draft" || grn.status === "draft";
+    const payload = {
+      po: poId,
+      vendor: vendorId,
+      warehouse: warehouseId,
+      received_date: toDateOrNull(grn.receivedDate) || new Date().toISOString().split("T")[0],
+      invoice_challan_no: grn.challanNo || "",
+      invoice_date: toDateOrNull(grn.invoiceDate),
+      received_by: grn.receivedBy || "",
+      notes: grn.notes || "",
+      total_value: Number(grn.totalValue) || 0,
+      status: isDraft ? "draft" : "verified",
+      items_payload: (grn.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        uom: it.uom || "NOS",
+        po_quantity: Number(it.poQty ?? it.po_quantity ?? it.receivedQty ?? 0),
+        received_quantity: Number(it.receivedQty ?? it.received_quantity ?? 0),
+        accepted_quantity: Number(it.acceptedQty ?? it.accepted_quantity ?? 0),
+        rejected_quantity: Number(it.rejectedQty ?? it.rejected_quantity ?? 0),
+        rate: Number(it.rate ?? 0),
+        amount: Number(it.amount ?? 0),
+        remarks: it.remarks || ""
+      }))
+    };
+    if (grn.id) {
+      await api.patch(`/grn/${grn.id}/`, payload);
     } else {
-      const newGrn = {
-        ...grn,
-        id: Date.now(),
-        grnNumber: `GRN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        receivedDate: grn.receivedDate || new Date().toISOString().split("T")[0],
-        status: targetStatus,
-        stockPosted: !isDraft
-      };
-      updated = [newGrn, ...list];
+      await api.post("/grn/", payload);
     }
-    setStored(STORAGE_KEYS.GRNS, updated);
+    return InventoryService.getGRNs();
+  },
+  deleteGRN: async (id) => {
+    await api.delete(`/grn/${id}/`);
+    return InventoryService.getGRNs();
+  },
 
-    // Only increment stock when posting GRN for the first time (Draft GRNs do NOT affect stock)
-    if (shouldPostStock) {
-      const products = InventoryService.getProducts();
-      const whId = grn.warehouseId || 1;
-      grn.items?.forEach((item) => {
-        const p = products.find((prod) => prod.sku === item.sku);
-        const qty = Number(item.acceptedQty) || Number(item.receivedQty) || 0;
-        if (p && qty > 0) {
-          p.stocks = p.stocks || {};
-          p.stocks[whId] = (Number(p.stocks[whId]) || 0) + qty;
-        }
-        if (qty > 0) {
-          InventoryService.adjustStockMovement(item.sku, { receiptDelta: qty, warehouseId: whId });
-        }
-      });
-      setStored(STORAGE_KEYS.PRODUCTS, products);
-
-      // If linked to PO, mark PO completed
-      if (grn.poNumber) {
-        const pos = InventoryService.getPurchaseOrders().map((po) => {
-          if (po.poNumber === grn.poNumber) {
-            return { ...po, status: "Completed" };
-          }
-          return po;
-        });
-        setStored(STORAGE_KEYS.PURCHASE_ORDERS, pos);
-      }
+  // ── Material Movement: MTN / Stock Transfer ──
+  getMTNs: async () => {
+    const res = await api.get("/mtn/");
+    return unwrapList(res).map(mapMTN);
+  },
+  saveMTN: async (mtn) => {
+    const srcId = await resolveWarehouseId(mtn.sourceWarehouseId ?? mtn.sourceWarehouse);
+    const dstId = await resolveWarehouseId(mtn.destinationWarehouseId ?? mtn.destinationWarehouse);
+    const payload = {
+      date: toDateOrNull(mtn.date) || new Date().toISOString().split("T")[0],
+      source_warehouse: srcId,
+      destination_warehouse: dstId,
+      purpose: mtn.purpose || "",
+      approved_by: mtn.approvedBy || "",
+      transfer_type: mtn.transferType || "mtn",
+      status: mtn.status || "In Transit",
+      notes: mtn.notes || "",
+      items_payload: (mtn.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        quantity: Number(it.qty ?? it.quantity ?? 1)
+      }))
+    };
+    if (mtn.id) {
+      await api.patch(`/mtn/${mtn.id}/`, payload);
+    } else {
+      await api.post("/mtn/", payload);
     }
-
-    return updated;
+    return InventoryService.getMTNs();
   },
-  deleteGRN: (id) => {
-    const list = InventoryService.getGRNs().filter((g) => g.id !== id);
-    setStored(STORAGE_KEYS.GRNS, list);
-    return list;
+  updateMTN: async (id, updatedData) => {
+    return InventoryService.saveMTN({ ...updatedData, id });
+  },
+  deleteMTN: async (id) => {
+    await api.delete(`/mtn/${id}/`);
+    return InventoryService.getMTNs();
   },
 
-  // Material Movement: MTN
-  getMTNs: () => getStored(STORAGE_KEYS.MTNS, SEED_MTNS),
-  saveMTN: (mtn) => {
-    const list = InventoryService.getMTNs();
-    const newMtn = {
-      ...mtn,
-      id: Date.now(),
-      mtnNumber: `MTN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: new Date().toISOString().split("T")[0],
-      status: mtn.status || "In Transit"
+  // ── Material Movement: Delivery Challan ──
+  getDeliveryChallans: async () => {
+    const res = await api.get("/delivery-challans/");
+    return unwrapList(res).map(mapDC);
+  },
+  saveDeliveryChallan: async (dc) => {
+    const whId = await resolveWarehouseId(dc.dispatchWarehouseId ?? dc.dispatchWarehouse);
+    const payload = {
+      dispatch_date: toDateOrNull(dc.dispatchDate) || new Date().toISOString().split("T")[0],
+      customer_name: dc.customerName || "",
+      site_name: dc.siteName || "",
+      dispatch_warehouse: whId,
+      vehicle_number: dc.vehicleNumber || "",
+      transporter: dc.transporter || "",
+      status: dc.status || "Dispatched",
+      notes: dc.notes || "",
+      items_payload: (dc.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        quantity: Number(it.qty ?? it.quantity ?? 1)
+      }))
     };
-    const updated = [newMtn, ...list];
-    setStored(STORAGE_KEYS.MTNS, updated);
-    return updated;
+    if (dc.id) {
+      await api.patch(`/delivery-challans/${dc.id}/`, payload);
+    } else {
+      await api.post("/delivery-challans/", payload);
+    }
+    return InventoryService.getDeliveryChallans();
   },
-  deleteMTN: (id) => {
-    const list = InventoryService.getMTNs().filter((m) => m.id !== id);
-    setStored(STORAGE_KEYS.MTNS, list);
-    return list;
+  updateDeliveryChallan: async (id, updatedData) => {
+    return InventoryService.saveDeliveryChallan({ ...updatedData, id });
   },
-  updateMTN: (id, updatedData) => {
-    const list = InventoryService.getMTNs().map((m) => (m.id === id ? { ...m, ...updatedData } : m));
-    setStored(STORAGE_KEYS.MTNS, list);
-    return list;
+  deleteDeliveryChallan: async (id) => {
+    await api.delete(`/delivery-challans/${id}/`);
+    return InventoryService.getDeliveryChallans();
   },
 
-  // Material Movement: Delivery Challan
-  getDeliveryChallans: () => getStored(STORAGE_KEYS.DELIVERY_CHALLANS, SEED_DELIVERY_CHALLANS),
-  saveDeliveryChallan: (dc) => {
-    const list = InventoryService.getDeliveryChallans();
-    const newDc = {
-      ...dc,
-      id: Date.now(),
-      dcNumber: `DC-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      dispatchDate: new Date().toISOString().split("T")[0],
-      status: "Dispatched"
+  // ── Material Movement: Material Return ──
+  getMaterialReturns: async () => {
+    const res = await api.get("/material-returns/");
+    return unwrapList(res).map(mapMaterialReturn);
+  },
+  saveMaterialReturn: async (mr) => {
+    const whId = await resolveWarehouseId(mr.receivingWarehouseId ?? mr.receivingWarehouse);
+    const payload = {
+      return_date: toDateOrNull(mr.returnDate) || new Date().toISOString().split("T")[0],
+      source_description: mr.sourceDescription || "",
+      receiving_warehouse: whId,
+      reason: mr.reason || "",
+      status: mr.status || "Restocked",
+      notes: mr.notes || "",
+      items_payload: (mr.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        quantity: Number(it.qty ?? it.quantity ?? 1)
+      }))
     };
-    const updated = [newDc, ...list];
-    setStored(STORAGE_KEYS.DELIVERY_CHALLANS, updated);
-
-    // Deduct warehouse stock on dispatch & update stock records!
-    const products = InventoryService.getProducts();
-    const whId = dc.dispatchWarehouseId || 1;
-    dc.items?.forEach((item) => {
-      const p = products.find((prod) => prod.sku === item.sku);
-      const qty = Number(item.qty) || 0;
-      if (p) {
-        p.stocks = p.stocks || {};
-        p.stocks[whId] = Math.max(0, (Number(p.stocks[whId]) || 0) - qty);
-      }
-      InventoryService.adjustStockMovement(item.sku, { sentDelta: qty, warehouseId: whId });
-    });
-    setStored(STORAGE_KEYS.PRODUCTS, products);
-
-    return updated;
+    if (mr.id) {
+      await api.patch(`/material-returns/${mr.id}/`, payload);
+    } else {
+      await api.post("/material-returns/", payload);
+    }
+    return InventoryService.getMaterialReturns();
   },
-  deleteDeliveryChallan: (id) => {
-    const list = InventoryService.getDeliveryChallans().filter((d) => d.id !== id);
-    setStored(STORAGE_KEYS.DELIVERY_CHALLANS, list);
-    return list;
+  updateMaterialReturn: async (id, updatedData) => {
+    return InventoryService.saveMaterialReturn({ ...updatedData, id });
   },
-  updateDeliveryChallan: (id, updatedData) => {
-    const list = InventoryService.getDeliveryChallans().map((d) => (d.id === id ? { ...d, ...updatedData } : d));
-    setStored(STORAGE_KEYS.DELIVERY_CHALLANS, list);
-    return list;
+  deleteMaterialReturn: async (id) => {
+    await api.delete(`/material-returns/${id}/`);
+    return InventoryService.getMaterialReturns();
   },
 
-  // Material Movement: Material Return
-  getMaterialReturns: () => getStored(STORAGE_KEYS.MATERIAL_RETURNS, SEED_RETURNS),
-  saveMaterialReturn: (mr) => {
-    const list = InventoryService.getMaterialReturns();
-    const newReturn = {
-      ...mr,
-      id: Date.now(),
-      returnNumber: `MRN-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      returnDate: new Date().toISOString().split("T")[0],
-      status: "Restocked"
+  // ── Material Movement: Stock Adjustment ──
+  getStockAdjustments: async () => {
+    const res = await api.get("/stock-adjustments/");
+    return unwrapList(res).map(mapStockAdjustment);
+  },
+  saveStockAdjustment: async (adj) => {
+    const whId = await resolveWarehouseId(adj.warehouseId ?? adj.warehouseName);
+    const payload = {
+      warehouse: whId,
+      date: toDateOrNull(adj.date) || new Date().toISOString().split("T")[0],
+      adjustment_type: adj.adjustmentType || "audit",
+      reason: adj.reason || "",
+      adjusted_by: adj.adjustedBy || "",
+      items_payload: (adj.items || []).map((it) => ({
+        product: toIdOrNull(it.product),
+        sku: it.sku,
+        system_quantity: Number(it.systemQty ?? it.system_quantity ?? 0),
+        physical_quantity: Number(it.physicalQty ?? it.physical_quantity ?? 0),
+        difference_quantity: Number(it.diff ?? it.difference_quantity ?? 0),
+        reason: it.reason || ""
+      }))
     };
-    const updated = [newReturn, ...list];
-    setStored(STORAGE_KEYS.MATERIAL_RETURNS, updated);
-
-    // Restock back to warehouse
-    const products = InventoryService.getProducts();
-    const whId = mr.receivingWarehouseId || 1;
-    mr.items?.forEach((item) => {
-      const p = products.find((prod) => prod.sku === item.sku);
-      if (p) {
-        p.stocks = p.stocks || {};
-        p.stocks[whId] = (Number(p.stocks[whId]) || 0) + (Number(item.qty) || 0);
-      }
-    });
-    setStored(STORAGE_KEYS.PRODUCTS, products);
-
-    return updated;
+    if (adj.id) {
+      await api.patch(`/stock-adjustments/${adj.id}/`, payload);
+    } else {
+      await api.post("/stock-adjustments/", payload);
+    }
+    return InventoryService.getStockAdjustments();
   },
-  deleteMaterialReturn: (id) => {
-    const list = InventoryService.getMaterialReturns().filter((r) => r.id !== id);
-    setStored(STORAGE_KEYS.MATERIAL_RETURNS, list);
-    return list;
+  updateStockAdjustment: async (id, updatedData) => {
+    return InventoryService.saveStockAdjustment({ ...updatedData, id });
   },
-  updateMaterialReturn: (id, updatedData) => {
-    const list = InventoryService.getMaterialReturns().map((r) => (r.id === id ? { ...r, ...updatedData } : r));
-    setStored(STORAGE_KEYS.MATERIAL_RETURNS, list);
-    return list;
+  deleteStockAdjustment: async (id) => {
+    await api.delete(`/stock-adjustments/${id}/`);
+    return InventoryService.getStockAdjustments();
   },
 
-  // Material Movement: Stock Adjustment
-  getStockAdjustments: () => getStored(STORAGE_KEYS.STOCK_ADJUSTMENTS, SEED_ADJUSTMENTS),
-  saveStockAdjustment: (adj) => {
-    const list = InventoryService.getStockAdjustments();
-    const newAdj = {
-      ...adj,
-      id: Date.now(),
-      adjNumber: `ADJ-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: new Date().toISOString().split("T")[0],
+  // ── BOM (Bill of Materials) ──
+  getBOMs: async () => {
+    const res = await api.get("/bom/");
+    return unwrapList(res).map(mapBOM);
+  },
+  saveBOM: async (bom) => {
+    const payload = {
+      bom_number: bom.bomNumber || "",
+      finished_product: toIdOrNull(bom.finishedProductId),
+      finished_product_sku: bom.finishedProductSku || "",
+      finished_product_name: bom.finishedProductName || "",
+      category: bom.category || "",
+      name: bom.name,
+      labor_cost: Number(bom.laborCost) || 0,
+      status: bom.status || "Active",
+      notes: bom.notes || "",
+      changed_by: bom.changedBy || "Engineering Team",
+      change_reason: bom.changeReason || "",
+      components_payload: (bom.components || []).map((c) => ({
+        component_product: toIdOrNull(c.componentProduct),
+        sku: c.sku,
+        name: c.name,
+        qty: Number(c.qty) || 1,
+        uom: c.uom || "PCS",
+        unitCost: Number(c.unitCost) || 0,
+        notes: c.notes || ""
+      }))
     };
-    const updated = [newAdj, ...list];
-    setStored(STORAGE_KEYS.STOCK_ADJUSTMENTS, updated);
-
-    // Apply physical count adjustments to warehouse stock
-    const products = InventoryService.getProducts();
-    const whId = adj.warehouseId || 1;
-    adj.items?.forEach((item) => {
-      const p = products.find((prod) => prod.sku === item.sku);
-      if (p) {
-        p.stocks = p.stocks || {};
-        p.stocks[whId] = Math.max(0, Number(item.physicalQty) || 0);
-      }
-    });
-    setStored(STORAGE_KEYS.PRODUCTS, products);
-
-    return updated;
-  },
-  deleteStockAdjustment: (id) => {
-    const list = InventoryService.getStockAdjustments().filter((a) => a.id !== id);
-    setStored(STORAGE_KEYS.STOCK_ADJUSTMENTS, list);
-    return list;
-  },
-  updateStockAdjustment: (id, updatedData) => {
-    const list = InventoryService.getStockAdjustments().map((a) => (a.id === id ? { ...a, ...updatedData } : a));
-    setStored(STORAGE_KEYS.STOCK_ADJUSTMENTS, list);
-    return list;
-  },
-
-  // BOM (Bill of Materials)
-  getBOMs: () => getStored(STORAGE_KEYS.BOMS, SEED_BOMS),
-  saveBOM: (bom) => {
-    const list = InventoryService.getBOMs();
-    let updated;
     if (bom.id) {
-      updated = list.map((b) => {
-        if (b.id !== bom.id) return b;
-
-        const matCost = (bom.components || []).reduce(
-          (acc, c) => acc + (Number(c.qty) || 0) * (Number(c.unitCost) || 0),
-          0
-        );
-        const labCost = Number(bom.laborCost) || 0;
-        const totCost = matCost + labCost;
-
-        const existingVersions = Array.isArray(b.versions) && b.versions.length > 0
-          ? [...b.versions]
-          : [
-              {
-                id: 1,
-                versionNo: "V1",
-                is_active: true,
-                createdAt: b.createdAt || "2026-08-01",
-                changedBy: "Engineering Team",
-                changeReason: "Initial standard baseline release",
-                laborCost: Number(b.laborCost) || 0,
-                materialCost: (b.components || []).reduce(
-                  (acc, c) => acc + (Number(c.qty) || 0) * (Number(c.unitCost) || 0),
-                  0
-                ),
-                totalCost:
-                  (b.components || []).reduce(
-                    (acc, c) => acc + (Number(c.qty) || 0) * (Number(c.unitCost) || 0),
-                    0
-                  ) + (Number(b.laborCost) || 0),
-                componentsCount: b.components?.length || 0,
-                components: b.components || []
-              }
-            ];
-
-        // Kitni bar change kiya hai -> Automatic version increment: V1 -> V2 -> V3...
-        const nextNum = existingVersions.length + 1;
-        const newVersionNo = `V${nextNum}`;
-
-        const deactiveVersions = existingVersions.map((v) => ({ ...v, is_active: false }));
-
-        const newVersionEntry = {
-          id: Date.now(),
-          versionNo: newVersionNo,
-          is_active: true,
-          createdAt: new Date().toISOString().split("T")[0],
-          changedBy: bom.changedBy || "Engineering Team",
-          changeReason:
-            bom.changeReason ||
-            `Revision V${nextNum} - Updated BOM specifications & components`,
-          laborCost: labCost,
-          materialCost: matCost,
-          totalCost: totCost,
-          componentsCount: (bom.components || []).length,
-          components: bom.components || []
-        };
-
-        return {
-          ...b,
-          ...bom,
-          version: newVersionNo,
-          updatedAt: new Date().toISOString().split("T")[0],
-          versions: [newVersionEntry, ...deactiveVersions]
-        };
-      });
+      await api.patch(`/bom/${bom.id}/`, payload);
     } else {
-      const matCost = (bom.components || []).reduce(
-        (acc, c) => acc + (Number(c.qty) || 0) * (Number(c.unitCost) || 0),
-        0
-      );
-      const labCost = Number(bom.laborCost) || 0;
-      const initialVer = "V1";
-      const initialVersionEntry = {
-        id: Date.now(),
-        versionNo: initialVer,
-        is_active: true,
-        createdAt: new Date().toISOString().split("T")[0],
-        changedBy: bom.changedBy || "Engineering Team",
-        changeReason: bom.changeReason || "Initial production BOM release",
-        laborCost: labCost,
-        materialCost: matCost,
-        totalCost: matCost + labCost,
-        componentsCount: (bom.components || []).length,
-        components: bom.components || []
-      };
-
-      const newBom = {
-        ...bom,
-        id: Date.now(),
-        bomNumber: bom.bomNumber || `BOM-ABB-${Math.floor(100 + Math.random() * 900)}`,
-        version: initialVer,
-        status: bom.status || "Active",
-        createdAt: new Date().toISOString().split("T")[0],
-        versions: [initialVersionEntry]
-      };
-      updated = [newBom, ...list];
+      await api.post("/bom/", payload);
     }
-    setStored(STORAGE_KEYS.BOMS, updated);
-    return updated;
+    return InventoryService.getBOMs();
   },
-  restoreBOMVersion: (bomId, versionId) => {
-    const list = InventoryService.getBOMs();
-    const updated = list.map((b) => {
-      if (b.id !== bomId) return b;
-      const targetVersion = (b.versions || []).find((v) => v.id === versionId);
-      if (!targetVersion) return b;
-
-      const nextNum = (b.versions || []).length + 1;
-      const newVersionNo = `V${nextNum}`;
-      const deactiveVersions = (b.versions || []).map((v) => ({ ...v, is_active: false }));
-      const newVersionEntry = {
-        id: Date.now(),
-        versionNo: newVersionNo,
-        is_active: true,
-        createdAt: new Date().toISOString().split("T")[0],
-        changedBy: "Engineering Team",
-        changeReason: `Restored previous recipe from revision ${targetVersion.versionNo}`,
-        laborCost: targetVersion.laborCost || 0,
-        materialCost: targetVersion.materialCost || 0,
-        totalCost: targetVersion.totalCost || 0,
-        componentsCount: targetVersion.componentsCount || targetVersion.components?.length || 0,
-        components: targetVersion.components || []
-      };
-
-      return {
-        ...b,
-        version: newVersionNo,
-        laborCost: targetVersion.laborCost || 0,
-        components: targetVersion.components || [],
-        versions: [newVersionEntry, ...deactiveVersions]
-      };
-    });
-    setStored(STORAGE_KEYS.BOMS, updated);
-    return updated;
+  restoreBOMVersion: async (bomId, versionId) => {
+    await api.post(`/bom/${bomId}/restore-version/`, { version_id: versionId });
+    return InventoryService.getBOMs();
   },
-  deleteBOM: (id) => {
-    const list = InventoryService.getBOMs().filter((b) => b.id !== id);
-    setStored(STORAGE_KEYS.BOMS, list);
-    return list;
+  deleteBOM: async (id) => {
+    await api.delete(`/bom/${id}/`);
+    return InventoryService.getBOMs();
   },
 
-  // BOM Availability & Shortage Checker
-  checkBOMAvailability: (bomId, unitsToProduce = 1, warehouseId = null) => {
-    const bom = InventoryService.getBOMs().find((b) => b.id === Number(bomId));
+  computeBOMAvailability: (bom, products = [], unitsToProduce = 1, warehouseId = null) => {
     if (!bom) return null;
-
-    const products = InventoryService.getProducts();
     let hasShortage = false;
-
-    const lines = bom.components.map((comp) => {
+    const lines = (bom.components || []).map((comp) => {
       const prod = products.find((p) => p.sku === comp.sku);
       const reqQty = comp.qty * unitsToProduce;
 
@@ -688,7 +969,6 @@ export const InventoryService = {
           const res = Number(prod.reserved?.[warehouseId]) || 0;
           availableQty = Math.max(0, onHand - res);
         } else {
-          // Total across all warehouses
           const totalOnHand = Object.values(prod.stocks).reduce((sum, v) => sum + (Number(v) || 0), 0);
           const totalRes = prod.reserved ? Object.values(prod.reserved).reduce((sum, v) => sum + (Number(v) || 0), 0) : 0;
           availableQty = Math.max(0, totalOnHand - totalRes);
@@ -711,22 +991,23 @@ export const InventoryService = {
       };
     });
 
-    const maxAssemblable = lines.length > 0
-      ? Math.min(...lines.map((c) => Math.floor(c.availableStock / Math.max(0.01, c.qtyPerUnit))))
-      : 0;
+    const maxAssemblable =
+      lines.length > 0
+        ? Math.min(...lines.map((c) => Math.floor(c.availableStock / Math.max(0.01, c.qtyPerUnit))))
+        : 0;
 
-    const bottleneck = lines.length > 0
-      ? lines.reduce((prev, curr) => {
-          const prevRatio = prev.availableStock / Math.max(0.01, prev.qtyPerUnit);
-          const currRatio = curr.availableStock / Math.max(0.01, curr.qtyPerUnit);
-          return currRatio < prevRatio ? curr : prev;
-        }, lines[0])
-      : null;
+    const bottleneck =
+      lines.length > 0
+        ? lines.reduce((prev, curr) => {
+            const prevRatio = prev.availableStock / Math.max(0.01, prev.qtyPerUnit);
+            const currRatio = curr.availableStock / Math.max(0.01, curr.qtyPerUnit);
+            return currRatio < prevRatio ? curr : prev;
+          }, lines[0])
+        : null;
 
     const shortageLines = lines.filter((c) => c.shortageQty > 0);
-    const readinessScore = lines.length > 0
-      ? Math.round(((lines.length - shortageLines.length) / lines.length) * 100)
-      : 100;
+    const readinessScore =
+      lines.length > 0 ? Math.round(((lines.length - shortageLines.length) / lines.length) * 100) : 100;
 
     return {
       bomId: bom.id,
@@ -745,13 +1026,23 @@ export const InventoryService = {
     };
   },
 
-  // Stock Summary with filter
-  getStockSummary: (warehouseId = "all", categoryFilter = "all", statusFilter = "all", search = "") => {
-    const products = InventoryService.getProducts();
-    const warehouses = InventoryService.getWarehouses();
+  checkBOMAvailability: async (bomId, unitsToProduce = 1, warehouseId = null) => {
+    const [boms, products] = await Promise.all([
+      InventoryService.getBOMs(),
+      InventoryService.getProducts()
+    ]);
+    const bom = boms.find((b) => b.id === Number(bomId));
+    return InventoryService.computeBOMAvailability(bom, products, unitsToProduce, warehouseId);
+  },
 
-    let list = [];
+  // ── Stock Summary ──
+  getStockSummary: async (warehouseId = "all", categoryFilter = "all", statusFilter = "all", search = "") => {
+    const [products, warehouses] = await Promise.all([
+      InventoryService.getProducts(),
+      InventoryService.getWarehouses()
+    ]);
 
+    const list = [];
     products.forEach((p) => {
       if (categoryFilter !== "all" && p.category !== categoryFilter) return;
       if (search) {
@@ -768,7 +1059,6 @@ export const InventoryService = {
         let status = "In Stock";
         if (available <= 0) status = "Out of Stock";
         else if (available <= reorder) status = "Low Stock";
-
         if (statusFilter !== "all" && status !== statusFilter) return;
 
         list.push({
@@ -800,7 +1090,6 @@ export const InventoryService = {
         let status = "In Stock";
         if (available <= 0) status = "Out of Stock";
         else if (available <= reorder) status = "Low Stock";
-
         if (statusFilter !== "all" && status !== statusFilter) return;
 
         list.push({
@@ -828,27 +1117,34 @@ export const InventoryService = {
     return list;
   },
 
-  // Stock Records (Opening + Receipt - Sent = Closing; Available = Closing - Reserved)
-  getStockRecords: (warehouseId = "all", categoryFilter = "all", search = "", date = "", statusFilter = "all") => {
-    let records = getStored(STORAGE_KEYS.STOCK_RECORDS, []);
+  // ── Stock Records & Movements ──
+  getStockRecords: async (warehouseId = "all", categoryFilter = "all", search = "", date = "", statusFilter = "all") => {
+    const res = await api.get("/stock/");
+    const records = unwrapList(res);
 
     return records
       .map((r) => {
-        const opening = Number(r.opening) || 0;
-        const receipt = Number(r.receipt) || 0;
-        const sent = Number(r.sent) || 0;
-        const approved = Number(r.approved) || 0;
-        const reserved = Number(r.reserved) || 0;
-        const closing = Number((opening + receipt - sent).toFixed(2));
-        const available = Number((closing - reserved).toFixed(2));
-        const minStock = Number(r.minStock) || 5;
+        const opening = Number(r.opening_quantity) || 0;
+        const receipt = Number(r.receipt_quantity) || 0;
+        const sent = Number(r.sent_quantity) || 0;
+        const approved = Number(r.approved_quantity) || 0;
+        const reserved = Number(r.allocated_quantity) || 0;
+        const closing = Number(r.on_hand_quantity ?? (opening + receipt - sent));
+        const available = Number(r.available_quantity ?? Math.max(0, closing - reserved));
+        const minStock = Number(r.min_stock_level) || 5;
 
         let status = "In Stock";
         if (available <= 0) status = "Out of Stock";
         else if (available <= minStock) status = "Low Stock";
 
         return {
-          ...r,
+          id: r.id,
+          productId: r.product,
+          sku: r.product_sku || "",
+          name: r.product_name || "",
+          category: r.category_name || "General",
+          warehouseId: r.warehouse,
+          warehouseName: r.warehouse_name || "",
           opening,
           receipt,
           sent,
@@ -857,6 +1153,7 @@ export const InventoryService = {
           closing,
           available,
           minStock,
+          date: r.last_updated ? String(r.last_updated).split("T")[0] : "",
           status
         };
       })
@@ -866,115 +1163,47 @@ export const InventoryService = {
         if (statusFilter !== "all" && r.status !== statusFilter) return false;
         if (search) {
           const q = search.toLowerCase();
-          const matchName = r.name && r.name.toLowerCase().includes(q);
-          const matchSku = r.sku && r.sku.toLowerCase().includes(q);
-          const matchCat = r.category && r.category.toLowerCase().includes(q);
-          if (!matchName && !matchSku && !matchCat) return false;
+          if (
+            !(r.name || "").toLowerCase().includes(q) &&
+            !(r.sku || "").toLowerCase().includes(q) &&
+            !(r.category || "").toLowerCase().includes(q)
+          ) {
+            return false;
+          }
         }
-        if (date && r.date && r.date !== date) {
-          return false;
-        }
+        if (date && r.date && r.date !== date) return false;
         return true;
       })
-      .map((r, idx) => ({
-        ...r,
-        sr: idx + 1
-      }));
+      .map((r, idx) => ({ ...r, sr: idx + 1 }));
   },
 
-  saveStockRecord: (record) => {
-    const list = getStored(STORAGE_KEYS.STOCK_RECORDS, SEED_STOCK_RECORDS);
-    let updated;
-    if (record.id) {
-      updated = list.map((item) => (item.id === record.id ? { ...item, ...record } : item));
-    } else {
-      const newRec = {
-        ...record,
-        id: Date.now(),
-        date: record.date || new Date().toISOString().split("T")[0]
-      };
-      updated = [newRec, ...list];
-    }
-    setStored(STORAGE_KEYS.STOCK_RECORDS, updated);
-    return updated;
-  },
-
-  adjustStockMovement: (sku, { opening, receiptDelta, sentDelta, approvedDelta, reservedDelta, warehouseId }) => {
-    const list = getStored(STORAGE_KEYS.STOCK_RECORDS, SEED_STOCK_RECORDS);
-    let matched = false;
-    const updated = list.map((item) => {
-      if (item.sku === sku) {
-        matched = true;
-        const newOpening = opening !== undefined ? Number(opening) : Number(item.opening || 0);
-        const newReceipt = receiptDelta !== undefined ? Number(item.receipt || 0) + Number(receiptDelta) : Number(item.receipt || 0);
-        const newSent = sentDelta !== undefined ? Number(item.sent || 0) + Number(sentDelta) : Number(item.sent || 0);
-        const newApproved = approvedDelta !== undefined ? Number(item.approved || 0) + Number(approvedDelta) : Number(item.approved || 0);
-        const newReserved = reservedDelta !== undefined ? Number(item.reserved || 0) + Number(reservedDelta) : Number(item.reserved || 0);
-        const closing = Number((newOpening + newReceipt - newSent).toFixed(2));
-        const available = Number((closing - newReserved).toFixed(2));
-
-        return {
-          ...item,
-          opening: newOpening,
-          receipt: newReceipt,
-          sent: newSent,
-          approved: newApproved,
-          reserved: newReserved,
-          closing,
-          available,
-          warehouseId: warehouseId || item.warehouseId
-        };
-      }
-      return item;
+  adjustStockMovement: async (sku, { opening, receiptDelta, sentDelta, approvedDelta, reservedDelta, warehouseId }) => {
+    await api.post("/stock/adjust/", {
+      sku,
+      opening,
+      receiptDelta,
+      sentDelta,
+      approvedDelta,
+      reservedDelta,
+      warehouseId
     });
-
-    if (!matched) {
-      // If product not yet in stock records list, add it
-      const products = InventoryService.getProducts();
-      const p = products.find((pr) => pr.sku === sku);
-      const newOpening = opening !== undefined ? Number(opening) : 0;
-      const newReceipt = receiptDelta !== undefined ? Number(receiptDelta) : 0;
-      const newSent = sentDelta !== undefined ? Number(sentDelta) : 0;
-      const newApproved = approvedDelta !== undefined ? Number(approvedDelta) : 0;
-      const newReserved = reservedDelta !== undefined ? Number(reservedDelta) : 0;
-      const closing = Number((newOpening + newReceipt - newSent).toFixed(2));
-      const available = Number((closing - newReserved).toFixed(2));
-
-      updated.push({
-        id: Date.now(),
-        sku,
-        name: p ? p.name : sku,
-        category: p ? p.category : "General",
-        warehouseId: warehouseId || 1,
-        warehouseName: "Central Assembly Plant - Pune",
-        opening: newOpening,
-        receipt: newReceipt,
-        sent: newSent,
-        approved: newApproved,
-        reserved: newReserved,
-        closing,
-        available,
-        date: new Date().toISOString().split("T")[0]
-      });
-    }
-
-    setStored(STORAGE_KEYS.STOCK_RECORDS, updated);
-    return updated;
+    return InventoryService.getStockRecords();
   },
 
-  // Telemetry Aggregates for Dashboard
-  getTelemetry: () => {
-    const products = InventoryService.getProducts();
-    const pos = InventoryService.getPurchaseOrders();
-    const grns = InventoryService.getGRNs();
-    const requisitions = InventoryService.getRequisitions();
-    const boms = InventoryService.getBOMs();
-    const warehouses = InventoryService.getWarehouses();
+  // ── Dashboard Telemetry ──
+  getTelemetry: async () => {
+    const [products, pos, grns, requisitions, boms, warehouses] = await Promise.all([
+      InventoryService.getProducts(),
+      InventoryService.getPurchaseOrders(),
+      InventoryService.getGRNs(),
+      InventoryService.getRequisitions(),
+      InventoryService.getBOMs(),
+      InventoryService.getWarehouses()
+    ]);
 
     let totalValuation = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
-    let totalItemsTracked = products.length;
 
     products.forEach((p) => {
       const totalAvailable = Object.values(p.stocks || {}).reduce((s, v) => s + (Number(v) || 0), 0);
@@ -988,7 +1217,7 @@ export const InventoryService = {
 
     return {
       totalValuation,
-      totalItemsTracked,
+      totalItemsTracked: products.length,
       lowStockCount,
       outOfStockCount,
       activePOs,
@@ -999,205 +1228,92 @@ export const InventoryService = {
     };
   },
 
-  // ── Price Revisions & Change Tracking ──
-  getAllPriceRevisions: () => {
-    const stored = getStored(STORAGE_KEYS.PRICE_REVISIONS, SEED_PRICE_REVISIONS);
-    const products = InventoryService.getProducts();
+  // ── Price Revisions & Comparison Intelligence ──
+  addPriceRevision: async ({ sku, newPrice, reason, changedBy, approvedBy, refDoc, date }) => {
+    await api.post("/price-revisions/", {
+      sku,
+      newPrice,
+      reason,
+      changedBy,
+      approvedBy,
+      refDoc,
+      date
+    });
+    return InventoryService.getPriceComparisonIntelligence();
+  },
 
-    const map = new Map(stored.map((item) => [item.sku, item]));
-    const merged = products.map((prod) => {
-      const existing = map.get(prod.sku);
-      if (existing) {
-        return {
-          ...existing,
-          name: prod.name,
-          category: prod.category,
-          uom: prod.uom,
-          currentPrice: Number(prod.costPrice) || existing.currentPrice,
-          revisionCount: existing.revisions.length
-        };
+  getPriceComparisonIntelligence: async () => {
+    const products = await InventoryService.getProducts();
+    let totalRevisionsLogged = 0;
+    let highestRevisionProduct = null;
+    let maxRevisions = 0;
+
+    const enrichedProducts = products.map((prod) => {
+      const revs = (prod.priceRevisions || []).length
+        ? prod.priceRevisions.map((r) => ({
+            revNo: r.rev_no,
+            date: r.date,
+            oldPrice: Number(r.old_price) || 0,
+            newPrice: Number(r.new_price) || 0,
+            changeAmount: Number(r.change_amount) || 0,
+            changePercent: Number(r.change_percent) || 0,
+            reason: r.reason || "",
+            changedBy: r.changed_by || "",
+            approvedBy: r.approved_by || "",
+            refDoc: r.ref_doc || ""
+          }))
+        : [
+            {
+              revNo: 1,
+              date: "2026-01-01",
+              oldPrice: prod.costPrice,
+              newPrice: prod.costPrice,
+              changeAmount: 0,
+              changePercent: 0,
+              reason: "Initial baseline catalogue rate",
+              changedBy: "Procurement Team",
+              approvedBy: "Director Ops",
+              refDoc: "BASE-01"
+            }
+          ];
+
+      totalRevisionsLogged += revs.length;
+      if (revs.length > maxRevisions) {
+        maxRevisions = revs.length;
+        highestRevisionProduct = { name: prod.name, sku: prod.sku, count: revs.length };
       }
-      const baseRev = {
-        revNo: 1,
-        date: "2026-01-01",
-        oldPrice: prod.costPrice,
-        newPrice: prod.costPrice,
-        changeAmount: 0,
-        changePercent: 0,
-        reason: "Initial baseline catalogue rate",
-        changedBy: "Procurement Team",
-        approvedBy: "Director Ops",
-        refDoc: "BASE-01"
-      };
+
+      const firstPrice = revs[0]?.oldPrice || prod.costPrice;
+      const lifetimeChange = prod.costPrice - firstPrice;
+      const lifetimePercent = firstPrice > 0 ? Number(((lifetimeChange / firstPrice) * 100).toFixed(1)) : 0;
+
       return {
         sku: prod.sku,
         name: prod.name,
         category: prod.category,
         uom: prod.uom,
-        initialPrice: prod.costPrice,
-        currentPrice: prod.costPrice,
-        revisionCount: 1,
-        revisions: [baseRev]
-      };
-    });
-
-    return merged;
-  },
-
-  getPriceRevisionsBySku: (sku) => {
-    const all = InventoryService.getAllPriceRevisions();
-    return all.find((item) => item.sku === sku) || null;
-  },
-
-  addPriceRevision: ({ sku, newPrice, reason, changedBy, approvedBy, refDoc, date }) => {
-    const list = getStored(STORAGE_KEYS.PRICE_REVISIONS, SEED_PRICE_REVISIONS);
-    const parsedPrice = parseFloat(newPrice) || 0;
-    const revDate = date || new Date().toISOString().split("T")[0];
-
-    let found = false;
-    const updated = list.map((item) => {
-      if (item.sku === sku) {
-        found = true;
-        const currentOldPrice = item.revisions[item.revisions.length - 1]?.newPrice || item.currentPrice;
-        const changeAmount = Number((parsedPrice - currentOldPrice).toFixed(2));
-        const changePercent = currentOldPrice > 0 ? Number(((changeAmount / currentOldPrice) * 100).toFixed(2)) : 0;
-        const newRev = {
-          revNo: item.revisions.length + 1,
-          date: revDate,
-          oldPrice: currentOldPrice,
-          newPrice: parsedPrice,
-          changeAmount,
-          changePercent,
-          reason: reason || "Market price review",
-          changedBy: changedBy || "Procurement Manager",
-          approvedBy: approvedBy || "Director Operations",
-          refDoc: refDoc || `REV-${Date.now().toString().slice(-4)}`
-        };
-        return {
-          ...item,
-          currentPrice: parsedPrice,
-          revisions: [...item.revisions, newRev]
-        };
-      }
-      return item;
-    });
-
-    if (!found) {
-      const prod = InventoryService.getProducts().find((p) => p.sku === sku);
-      const newEntry = {
-        sku,
-        name: prod ? prod.name : sku,
-        initialPrice: parsedPrice,
-        currentPrice: parsedPrice,
-        revisions: [
-          {
-            revNo: 1,
-            date: revDate,
-            oldPrice: parsedPrice,
-            newPrice: parsedPrice,
-            changeAmount: 0,
-            changePercent: 0,
-            reason: reason || "Initial baseline rate",
-            changedBy: changedBy || "Procurement Manager",
-            approvedBy: approvedBy || "Director Operations",
-            refDoc: refDoc || "REV-01"
-          }
-        ]
-      };
-      updated.push(newEntry);
-    }
-
-    setStored(STORAGE_KEYS.PRICE_REVISIONS, updated);
-
-    // Also update product's costPrice in Products master!
-    const products = InventoryService.getProducts();
-    const updatedProducts = products.map((p) => {
-      if (p.sku === sku) {
-        return { ...p, costPrice: parsedPrice };
-      }
-      return p;
-    });
-    setStored(STORAGE_KEYS.PRODUCTS, updatedProducts);
-
-    return updated;
-  },
-
-  // ── Multi-Vendor Quotes & Price Comparison ──
-  getAllVendorQuotes: () => {
-    return getStored(STORAGE_KEYS.VENDOR_QUOTES, SEED_VENDOR_QUOTES);
-  },
-
-  getVendorQuotesBySku: (sku) => {
-    const all = InventoryService.getAllVendorQuotes();
-    return all.find((item) => item.sku === sku) || null;
-  },
-
-  // Aggregated Price Comparison & Revision Intelligence Data
-  getPriceComparisonIntelligence: () => {
-    const revisions = InventoryService.getAllPriceRevisions();
-    const quotes = InventoryService.getAllVendorQuotes();
-    const quotesMap = new Map(quotes.map((q) => [q.sku, q]));
-
-    let totalRevisionsLogged = 0;
-    let highestRevisionProduct = null;
-    let maxRevisions = 0;
-    let totalSavingsAcrossCatalog = 0;
-    let savingsCount = 0;
-
-    const enrichedProducts = revisions.map((item) => {
-      const quoteData = quotesMap.get(item.sku);
-      totalRevisionsLogged += item.revisions.length;
-
-      if (item.revisions.length > maxRevisions) {
-        maxRevisions = item.revisions.length;
-        highestRevisionProduct = item;
-      }
-
-      const qList = quoteData?.quotes || [];
-      const rates = qList.map((q) => q.rate);
-      const minRate = rates.length > 0 ? Math.min(...rates) : item.currentPrice;
-      const maxRate = rates.length > 0 ? Math.max(...rates) : item.currentPrice;
-      const savings = maxRate - minRate;
-      const savingsPercent = maxRate > 0 ? Number(((savings / maxRate) * 100).toFixed(1)) : 0;
-
-      if (savings > 0) {
-        totalSavingsAcrossCatalog += savings;
-        savingsCount++;
-      }
-
-      const firstPrice = item.revisions[0]?.oldPrice || item.initialPrice || item.currentPrice;
-      const lifetimeChange = item.currentPrice - firstPrice;
-      const lifetimePercent = firstPrice > 0 ? Number(((lifetimeChange / firstPrice) * 100).toFixed(1)) : 0;
-
-      return {
-        ...item,
         initialPrice: firstPrice,
-        revisionCount: item.revisions.length,
+        currentPrice: prod.costPrice,
+        revisionCount: revs.length,
+        revisions: revs,
         lifetimeChange,
         lifetimePercent,
-        vendorQuotes: qList,
-        l1Rate: minRate,
-        highestQuote: maxRate,
-        savings,
-        savingsPercent
+        vendorQuotes: [],
+        l1Rate: prod.costPrice,
+        highestQuote: prod.costPrice,
+        savings: 0,
+        savingsPercent: 0
       };
     });
-
-    const avgSavingsPercent =
-      savingsCount > 0 ? Number((totalSavingsAcrossCatalog / (savingsCount * 1000)).toFixed(1)) : 8.5;
 
     return {
       products: enrichedProducts,
       kpis: {
         totalRevisionsLogged,
         avgRevisionsPerProduct: (totalRevisionsLogged / (enrichedProducts.length || 1)).toFixed(1),
-        highestRevisionProduct: highestRevisionProduct ? {
-          name: highestRevisionProduct.name,
-          sku: highestRevisionProduct.sku,
-          count: maxRevisions
-        } : null,
-        totalSavingsAcrossCatalog,
-        avgSavingsPercent
+        highestRevisionProduct,
+        totalSavingsAcrossCatalog: 0,
+        avgSavingsPercent: 0
       }
     };
   }
