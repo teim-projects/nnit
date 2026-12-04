@@ -32,19 +32,28 @@ export default function StockRecordPage() {
   });
   const [modalSuccess, setModalSuccess] = useState("");
 
-  const loadData = () => {
+  const loadData = async () => {
     setIsRefreshing(true);
-    setCategories(InventoryService.getCategories());
-    setWarehouses(InventoryService.getWarehouses());
-    const data = InventoryService.getStockRecords(
-      warehouseFilter,
-      categoryFilter,
-      searchTerm,
-      dateFilter,
-      "all"
-    );
-    setRecords(data);
-    setTimeout(() => setIsRefreshing(false), 150);
+    try {
+      const [catList, whList, data] = await Promise.all([
+        InventoryService.getCategories(),
+        InventoryService.getWarehouses(),
+        InventoryService.getStockRecords(
+          warehouseFilter,
+          categoryFilter,
+          searchTerm,
+          dateFilter,
+          "all"
+        )
+      ]);
+      setCategories(catList);
+      setWarehouses(whList);
+      setRecords(data);
+    } catch (err) {
+      console.error("Failed to load stock records:", err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 150);
+    }
   };
 
   useEffect(() => {
@@ -56,12 +65,12 @@ export default function StockRecordPage() {
     loadData();
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setSearchTerm("");
     setCategoryFilter("all");
     setWarehouseFilter("all");
     setDateFilter("");
-    const resetData = InventoryService.getStockRecords("all", "all", "", "", "all");
+    const resetData = await InventoryService.getStockRecords("all", "all", "", "", "all");
     setRecords(resetData);
   };
 
@@ -111,46 +120,51 @@ export default function StockRecordPage() {
   };
 
   // Submit Quick Movement
-  const handleRecordMovement = (e) => {
+  const handleRecordMovement = async (e) => {
     e.preventDefault();
     if (!movementForm.sku || !movementForm.qty) return;
 
     const qty = parseFloat(movementForm.qty) || 0;
-    if (movementForm.type === "opening") {
-      InventoryService.adjustStockMovement(movementForm.sku, {
-        opening: qty,
-        warehouseId: movementForm.warehouseId
-      });
-    } else if (movementForm.type === "receipt") {
-      InventoryService.adjustStockMovement(movementForm.sku, {
-        receiptDelta: qty,
-        warehouseId: movementForm.warehouseId
-      });
-    } else if (movementForm.type === "sent") {
-      InventoryService.adjustStockMovement(movementForm.sku, {
-        sentDelta: qty,
-        warehouseId: movementForm.warehouseId
-      });
-    } else if (movementForm.type === "reserved") {
-      InventoryService.adjustStockMovement(movementForm.sku, {
-        reservedDelta: qty,
-        warehouseId: movementForm.warehouseId
-      });
-    }
+    try {
+      if (movementForm.type === "opening") {
+        await InventoryService.adjustStockMovement(movementForm.sku, {
+          opening: qty,
+          warehouseId: movementForm.warehouseId
+        });
+      } else if (movementForm.type === "receipt") {
+        await InventoryService.adjustStockMovement(movementForm.sku, {
+          receiptDelta: qty,
+          warehouseId: movementForm.warehouseId
+        });
+      } else if (movementForm.type === "sent") {
+        await InventoryService.adjustStockMovement(movementForm.sku, {
+          sentDelta: qty,
+          warehouseId: movementForm.warehouseId
+        });
+      } else if (movementForm.type === "reserved") {
+        await InventoryService.adjustStockMovement(movementForm.sku, {
+          reservedDelta: qty,
+          warehouseId: movementForm.warehouseId
+        });
+      }
 
-    setModalSuccess("Stock movement recorded successfully!");
-    setTimeout(() => {
-      setModalSuccess("");
-      setShowModal(false);
-      setMovementForm({
-        sku: "",
-        type: "receipt",
-        qty: "",
-        warehouseId: 1,
-        notes: ""
-      });
-      loadData();
-    }, 800);
+      setModalSuccess("Stock movement recorded successfully!");
+      setTimeout(() => {
+        setModalSuccess("");
+        setShowModal(false);
+        setMovementForm({
+          sku: "",
+          type: "receipt",
+          qty: "",
+          warehouseId: 1,
+          notes: ""
+        });
+        loadData();
+      }, 600);
+    } catch (err) {
+      console.error("Failed to record stock movement:", err);
+      alert("Failed to record stock movement in database.");
+    }
   };
 
   // Totals Summary

@@ -64,13 +64,25 @@ export default function InventoryMasters() {
     setActiveTab(getTabFromPath(location.pathname));
   }, [location.pathname]);
 
-  const loadData = () => {
-    setProducts(InventoryService.getProducts());
-    setCategories(InventoryService.getCategories());
-    setSubCategories(InventoryService.getSubCategories());
-    setBrands(InventoryService.getBrands());
-    setUoms(InventoryService.getUOMs());
-    setWarehouses(InventoryService.getWarehouses());
+  const loadData = async () => {
+    try {
+      const [prods, cats, subs, brs, uList, whs] = await Promise.all([
+        InventoryService.getProducts(),
+        InventoryService.getCategories(),
+        InventoryService.getSubCategories(),
+        InventoryService.getBrands(),
+        InventoryService.getUOMs(),
+        InventoryService.getWarehouses()
+      ]);
+      setProducts(prods);
+      setCategories(cats);
+      setSubCategories(subs);
+      setBrands(brs);
+      setUoms(uList);
+      setWarehouses(whs);
+    } catch (err) {
+      console.error("Failed to load inventory masters:", err);
+    }
   };
 
   useEffect(() => {
@@ -93,7 +105,7 @@ export default function InventoryMasters() {
       if (activeTab === "categories") {
         setFormData({ name: "", code: "", description: "", status: "Active" });
       } else if (activeTab === "subcategories") {
-        setFormData({ name: "", code: "", categoryId: categories[0]?.id || 1, description: "" });
+        setFormData({ name: "", code: "", categoryId: categories[0]?.id || "", description: "" });
       } else if (activeTab === "brands") {
         setFormData({ name: "", code: "", country: "India", website: "", status: "Active" });
       } else if (activeTab === "uom") {
@@ -106,10 +118,10 @@ export default function InventoryMasters() {
           name: "",
           sku: "",
           itemType: "component",
-          category: categories[0]?.name || "Barriers & Access Hardware",
-          subCategory: "Barrier Cabinets",
-          brand: brands[0]?.name || "NNIT Core Systems",
-          uom: "PCS",
+          category: categories[0]?.name || "",
+          subCategory: "",
+          brand: brands[0]?.name || "",
+          uom: uoms[0]?.code || "",
           costPrice: 0,
           sellingPrice: 0,
           minStock: 5,
@@ -121,30 +133,35 @@ export default function InventoryMasters() {
     setModalOpen(true);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    if (activeTab === "categories") {
-      InventoryService.saveCategory(formData);
-    } else if (activeTab === "subcategories") {
-      InventoryService.saveSubCategory(formData);
-    } else if (activeTab === "brands") {
-      InventoryService.saveBrand(formData);
-    } else if (activeTab === "uom") {
-      InventoryService.saveUOM(formData);
-    } else if (activeTab === "warehouses") {
-      InventoryService.saveWarehouse(formData);
-    } else {
-      InventoryService.saveProduct(formData);
-    }
+    try {
+      if (activeTab === "categories") {
+        await InventoryService.saveCategory(formData);
+      } else if (activeTab === "subcategories") {
+        await InventoryService.saveSubCategory(formData);
+      } else if (activeTab === "brands") {
+        await InventoryService.saveBrand(formData);
+      } else if (activeTab === "uom") {
+        await InventoryService.saveUOM(formData);
+      } else if (activeTab === "warehouses") {
+        await InventoryService.saveWarehouse(formData);
+      } else {
+        await InventoryService.saveProduct(formData);
+      }
 
-    loadData();
-    setModalOpen(false);
-    Swal.fire({
-      icon: "success",
-      title: "Saved Successfully!",
-      timer: 1400,
-      showConfirmButton: false
-    });
+      await loadData();
+      setModalOpen(false);
+      Swal.fire({
+        icon: "success",
+        title: "Saved Successfully!",
+        timer: 1400,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Save Failed", msg || "Could not save master record to database.", "error");
+    }
   };
 
   const handleDelete = (id, name) => {
@@ -155,17 +172,22 @@ export default function InventoryMasters() {
       showCancelButton: true,
       confirmButtonColor: "#ef4444",
       confirmButtonText: "Yes, delete it"
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
-        if (activeTab === "categories") InventoryService.deleteCategory(id);
-        else if (activeTab === "subcategories") InventoryService.deleteSubCategory(id);
-        else if (activeTab === "brands") InventoryService.deleteBrand(id);
-        else if (activeTab === "uom") InventoryService.deleteUOM(id);
-        else if (activeTab === "warehouses") InventoryService.deleteWarehouse(id);
-        else InventoryService.deleteProduct(id);
+        try {
+          if (activeTab === "categories") await InventoryService.deleteCategory(id);
+          else if (activeTab === "subcategories") await InventoryService.deleteSubCategory(id);
+          else if (activeTab === "brands") await InventoryService.deleteBrand(id);
+          else if (activeTab === "uom") await InventoryService.deleteUOM(id);
+          else if (activeTab === "warehouses") await InventoryService.deleteWarehouse(id);
+          else await InventoryService.deleteProduct(id);
 
-        loadData();
-        Swal.fire("Deleted!", "Record has been removed.", "success");
+          await loadData();
+          Swal.fire("Deleted!", "Record has been removed.", "success");
+        } catch (err) {
+          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+          Swal.fire("Delete Failed", msg || "Could not delete record.", "error");
+        }
       }
     });
   };
@@ -743,10 +765,11 @@ export default function InventoryMasters() {
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
                       <select
-                        value={formData.category || categories[0]?.name}
-                        onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                        value={formData.category || ""}
+                        onChange={(e) => setFormData({ ...formData, category: e.target.value, categoryId: categories.find((c) => c.name === e.target.value)?.id || null })}
                         className="w-full px-3 py-2 border rounded-xl text-xs"
                       >
+                        <option value="">-- Select Category --</option>
                         {categories.map((c) => (
                           <option key={c.id} value={c.name}>{c.name}</option>
                         ))}
@@ -755,10 +778,11 @@ export default function InventoryMasters() {
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">UOM</label>
                       <select
-                        value={formData.uom || "PCS"}
-                        onChange={(e) => setFormData({ ...formData, uom: e.target.value })}
+                        value={formData.uom || ""}
+                        onChange={(e) => setFormData({ ...formData, uom: e.target.value, uomId: uoms.find((u) => u.code === e.target.value)?.id || null })}
                         className="w-full px-3 py-2 border rounded-xl text-xs"
                       >
+                        <option value="">-- Select UOM --</option>
                         {uoms.map((u) => (
                           <option key={u.id} value={u.code}>{u.name} ({u.code})</option>
                         ))}
@@ -801,10 +825,11 @@ export default function InventoryMasters() {
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">Brand</label>
                       <select
-                        value={formData.brand || brands[0]?.name}
-                        onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                        value={formData.brand || ""}
+                        onChange={(e) => setFormData({ ...formData, brand: e.target.value, brandId: brands.find((b) => b.name === e.target.value)?.id || null })}
                         className="w-full px-3 py-2 border rounded-xl text-xs"
                       >
+                        <option value="">-- Select Brand --</option>
                         {brands.map((b) => (
                           <option key={b.id} value={b.name}>{b.name}</option>
                         ))}
@@ -964,10 +989,12 @@ export default function InventoryMasters() {
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Parent Category</label>
                     <select
-                      value={formData.categoryId || categories[0]?.id}
+                      required
+                      value={formData.categoryId || ""}
                       onChange={(e) => setFormData({ ...formData, categoryId: Number(e.target.value) })}
                       className="w-full px-3 py-2 border rounded-xl text-xs"
                     >
+                      <option value="">-- Select Category --</option>
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}

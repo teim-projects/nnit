@@ -45,11 +45,25 @@ export default function InventoryReportsPage() {
   }, [location.pathname]);
 
   useEffect(() => {
-    setProducts(InventoryService.getProducts());
-    setVendors(InventoryService.getVendors());
-    setPos(InventoryService.getPurchaseOrders());
-    setGrns(InventoryService.getGRNs());
-    setWarehouses(InventoryService.getWarehouses());
+    const fetchAll = async () => {
+      try {
+        const [prodList, venList, poList, grnList, whList] = await Promise.all([
+          InventoryService.getProducts(),
+          InventoryService.getVendors(),
+          InventoryService.getPurchaseOrders(),
+          InventoryService.getGRNs(),
+          InventoryService.getWarehouses()
+        ]);
+        setProducts(prodList);
+        setVendors(venList);
+        setPos(poList);
+        setGrns(grnList);
+        setWarehouses(whList);
+      } catch (err) {
+        console.error("Failed to load inventory reports:", err);
+      }
+    };
+    fetchAll();
   }, []);
 
   const handleTabChange = (reportKey, path) => {

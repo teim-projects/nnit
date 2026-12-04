@@ -59,13 +59,25 @@ export default function InventoryMaterialMovement() {
     setActiveTab(getTabFromPath(location.pathname));
   }, [location.pathname]);
 
-  const loadData = () => {
-    setMtns(InventoryService.getMTNs());
-    setDcs(InventoryService.getDeliveryChallans());
-    setReturns(InventoryService.getMaterialReturns());
-    setAdjustments(InventoryService.getStockAdjustments());
-    setWarehouses(InventoryService.getWarehouses());
-    setProducts(InventoryService.getProducts());
+  const loadData = async () => {
+    try {
+      const [mtnList, dcList, retList, adjList, whList, prodList] = await Promise.all([
+        InventoryService.getMTNs(),
+        InventoryService.getDeliveryChallans(),
+        InventoryService.getMaterialReturns(),
+        InventoryService.getStockAdjustments(),
+        InventoryService.getWarehouses(),
+        InventoryService.getProducts()
+      ]);
+      setMtns(mtnList);
+      setDcs(dcList);
+      setReturns(retList);
+      setAdjustments(adjList);
+      setWarehouses(whList);
+      setProducts(prodList);
+    } catch (err) {
+      console.error("Failed to load movement data:", err);
+    }
   };
 
   useEffect(() => {
@@ -163,62 +175,73 @@ export default function InventoryMaterialMovement() {
       confirmButtonColor: "#ef4444",
       cancelButtonColor: "#64748b",
       confirmButtonText: "Yes, delete it"
-    }).then((res) => {
+    }).then(async (res) => {
       if (res.isConfirmed) {
-        if (activeTab === "mtn" || activeTab === "transfer") {
-          InventoryService.deleteMTN(item.id);
-        } else if (activeTab === "dc") {
-          InventoryService.deleteDeliveryChallan(item.id);
-        } else if (activeTab === "return") {
-          InventoryService.deleteMaterialReturn(item.id);
-        } else if (activeTab === "adjustment") {
-          InventoryService.deleteStockAdjustment(item.id);
-        }
+        try {
+          if (activeTab === "mtn" || activeTab === "transfer") {
+            await InventoryService.deleteMTN(item.id);
+          } else if (activeTab === "dc") {
+            await InventoryService.deleteDeliveryChallan(item.id);
+          } else if (activeTab === "return") {
+            await InventoryService.deleteMaterialReturn(item.id);
+          } else if (activeTab === "adjustment") {
+            await InventoryService.deleteStockAdjustment(item.id);
+          }
 
-        loadData();
-        Swal.fire({
-          icon: "success",
-          title: "Deleted!",
-          text: `Record ${code} has been deleted.`,
-          timer: 1500,
-          showConfirmButton: false
-        });
+          await loadData();
+          Swal.fire({
+            icon: "success",
+            title: "Deleted!",
+            text: `Record ${code} has been deleted.`,
+            timer: 1500,
+            showConfirmButton: false
+          });
+        } catch (err) {
+          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+          Swal.fire("Delete Failed", msg || "Could not delete record.", "error");
+        }
       }
     });
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    if (isEditing) {
-      if (activeTab === "mtn" || activeTab === "transfer") {
-        InventoryService.updateMTN(editingId, { ...formData, items: movementItems });
-      } else if (activeTab === "dc") {
-        InventoryService.updateDeliveryChallan(editingId, { ...formData, items: movementItems });
-      } else if (activeTab === "return") {
-        InventoryService.updateMaterialReturn(editingId, { ...formData, items: movementItems });
-      } else if (activeTab === "adjustment") {
-        InventoryService.updateStockAdjustment(editingId, { ...formData, items: movementItems });
+    try {
+      const transferType = activeTab === "transfer" ? "transfer" : "mtn";
+      if (isEditing) {
+        if (activeTab === "mtn" || activeTab === "transfer") {
+          await InventoryService.updateMTN(editingId, { ...formData, transferType, items: movementItems });
+        } else if (activeTab === "dc") {
+          await InventoryService.updateDeliveryChallan(editingId, { ...formData, items: movementItems });
+        } else if (activeTab === "return") {
+          await InventoryService.updateMaterialReturn(editingId, { ...formData, items: movementItems });
+        } else if (activeTab === "adjustment") {
+          await InventoryService.updateStockAdjustment(editingId, { ...formData, items: movementItems });
+        }
+      } else {
+        if (activeTab === "mtn" || activeTab === "transfer") {
+          await InventoryService.saveMTN({ ...formData, transferType, items: movementItems });
+        } else if (activeTab === "dc") {
+          await InventoryService.saveDeliveryChallan({ ...formData, items: movementItems });
+        } else if (activeTab === "return") {
+          await InventoryService.saveMaterialReturn({ ...formData, items: movementItems });
+        } else if (activeTab === "adjustment") {
+          await InventoryService.saveStockAdjustment({ ...formData, items: movementItems });
+        }
       }
-    } else {
-      if (activeTab === "mtn" || activeTab === "transfer") {
-        InventoryService.saveMTN({ ...formData, items: movementItems });
-      } else if (activeTab === "dc") {
-        InventoryService.saveDeliveryChallan({ ...formData, items: movementItems });
-      } else if (activeTab === "return") {
-        InventoryService.saveMaterialReturn({ ...formData, items: movementItems });
-      } else if (activeTab === "adjustment") {
-        InventoryService.saveStockAdjustment({ ...formData, items: movementItems });
-      }
-    }
 
-    loadData();
-    setModalOpen(false);
-    Swal.fire({
-      icon: "success",
-      title: isEditing ? "Record Updated Successfully!" : "Movement Recorded & Warehouse Stock Updated!",
-      timer: 1500,
-      showConfirmButton: false
-    });
+      await loadData();
+      setModalOpen(false);
+      Swal.fire({
+        icon: "success",
+        title: isEditing ? "Record Updated Successfully!" : "Movement Recorded & Warehouse Stock Updated!",
+        timer: 1500,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Save Failed", msg || "Could not save movement record to database.", "error");
+    }
   };
 
   // Filtered lists for live search

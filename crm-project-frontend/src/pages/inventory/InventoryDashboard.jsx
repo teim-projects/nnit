@@ -24,26 +24,50 @@ import { InventoryService } from "../../services/inventoryService";
 
 export default function InventoryDashboard() {
   const navigate = useNavigate();
-  const [telemetry, setTelemetry] = useState(() => InventoryService.getTelemetry());
-  const [products, setProducts] = useState(() => InventoryService.getProducts());
-  const [warehouses, setWarehouses] = useState(() => InventoryService.getWarehouses());
-  const [pos, setPos] = useState(() => InventoryService.getPurchaseOrders());
-  const [grns, setGrns] = useState(() => InventoryService.getGRNs());
-  const [requisitions, setRequisitions] = useState(() => InventoryService.getRequisitions());
-  const [challans, setChallans] = useState(() => InventoryService.getDeliveryChallans());
+  const [telemetry, setTelemetry] = useState({
+    totalValuation: 0,
+    totalItemsTracked: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    activePOs: 0,
+    totalGRNs: 0,
+    pendingMRs: 0,
+    totalBOMs: 0,
+    totalWarehouses: 0
+  });
+  const [products, setProducts] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [pos, setPos] = useState([]);
+  const [grns, setGrns] = useState([]);
+  const [requisitions, setRequisitions] = useState([]);
+  const [challans, setChallans] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState("low_stock");
 
-  const loadData = () => {
+  const loadData = async () => {
     setIsRefreshing(true);
-    setTelemetry(InventoryService.getTelemetry());
-    setProducts(InventoryService.getProducts());
-    setWarehouses(InventoryService.getWarehouses());
-    setPos(InventoryService.getPurchaseOrders());
-    setGrns(InventoryService.getGRNs());
-    setRequisitions(InventoryService.getRequisitions());
-    setChallans(InventoryService.getDeliveryChallans());
-    setTimeout(() => setIsRefreshing(false), 300);
+    try {
+      const [tel, prodList, whList, poList, grnList, mrList, dcList] = await Promise.all([
+        InventoryService.getTelemetry(),
+        InventoryService.getProducts(),
+        InventoryService.getWarehouses(),
+        InventoryService.getPurchaseOrders(),
+        InventoryService.getGRNs(),
+        InventoryService.getRequisitions(),
+        InventoryService.getDeliveryChallans()
+      ]);
+      setTelemetry(tel);
+      setProducts(prodList);
+      setWarehouses(whList);
+      setPos(poList);
+      setGrns(grnList);
+      setRequisitions(mrList);
+      setChallans(dcList);
+    } catch (err) {
+      console.error("Failed to load inventory dashboard:", err);
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 200);
+    }
   };
 
   useEffect(() => {

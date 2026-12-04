@@ -280,10 +280,19 @@ export default function BOMManagementPage() {
     { sku: "SPR-BAL-SPRING-5MM", name: "Barrier Balancing Spring 5.0mm", qty: 1, uom: "PCS", unitCost: 450 }
   ]);
 
-  const loadData = () => {
-    setBoms(InventoryService.getBOMs());
-    setProducts(InventoryService.getProducts());
-    setWarehouses(InventoryService.getWarehouses());
+  const loadData = async () => {
+    try {
+      const [bomList, prodList, whList] = await Promise.all([
+        InventoryService.getBOMs(),
+        InventoryService.getProducts(),
+        InventoryService.getWarehouses()
+      ]);
+      setBoms(bomList);
+      setProducts(prodList);
+      setWarehouses(whList);
+    } catch (err) {
+      console.error("Failed to load BOM data:", err);
+    }
   };
 
   useEffect(() => {
@@ -302,21 +311,22 @@ export default function BOMManagementPage() {
   // Recalculate batch feasibility when modal parameters change
   useEffect(() => {
     if (selectedBOM) {
-      const rep = InventoryService.checkBOMAvailability(
-        selectedBOM.id,
+      const rep = InventoryService.computeBOMAvailability(
+        selectedBOM,
+        products,
         unitsToProduce,
         selectedWarehouse ? Number(selectedWarehouse) : null
       );
       setAvailabilityReport(rep);
     }
-  }, [selectedBOM, unitsToProduce, selectedWarehouse]);
+  }, [selectedBOM, products, unitsToProduce, selectedWarehouse]);
 
   // Open Availability Simulation Modal
   const openAvailabilityCheck = (bom) => {
     setSelectedBOM(bom);
     setUnitsToProduce(5);
     setSelectedWarehouse("");
-    const rep = InventoryService.checkBOMAvailability(bom.id, 5, null);
+    const rep = InventoryService.computeBOMAvailability(bom, products, 5, null);
     setAvailabilityReport(rep);
   };
 
@@ -391,21 +401,26 @@ export default function BOMManagementPage() {
       confirmButtonColor: "#7c3aed",
       cancelButtonColor: "#64748b",
       confirmButtonText: "Yes, Restore This Revision"
-    }).then((res) => {
+    }).then(async (res) => {
       if (res.isConfirmed) {
-        const updatedList = InventoryService.restoreBOMVersion(bom.id, ver.id);
-        setBoms(updatedList);
-        const updated = (updatedList || []).find((b) => b.id === bom.id);
-        if (updated) {
-          setActiveHistoryBOM(updated);
+        try {
+          const updatedList = await InventoryService.restoreBOMVersion(bom.id, ver.id);
+          setBoms(updatedList);
+          const updated = (updatedList || []).find((b) => b.id === bom.id);
+          if (updated) {
+            setActiveHistoryBOM(updated);
+          }
+          Swal.fire({
+            icon: "success",
+            title: "Revision Restored!",
+            text: `BOM has been rolled back to recipe from ${ver.versionNo}.`,
+            timer: 1600,
+            showConfirmButton: false
+          });
+        } catch (err) {
+          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+          Swal.fire("Error", msg || "Could not restore BOM version.", "error");
         }
-        Swal.fire({
-          icon: "success",
-          title: "Revision Restored!",
-          text: `BOM has been rolled back to recipe from ${ver.versionNo}.`,
-          timer: 1600,
-          showConfirmButton: false
-        });
       }
     });
   };
@@ -464,7 +479,7 @@ export default function BOMManagementPage() {
   };
 
   // Save BOM
-  const handleSaveBOM = (e) => {
+  const handleSaveBOM = async (e) => {
     e.preventDefault();
     if (bomLines.length === 0) {
       Swal.fire("Error", "Please add at least one component line.", "error");
@@ -477,40 +492,50 @@ export default function BOMManagementPage() {
       components: bomLines
     };
 
-    InventoryService.saveBOM(payload);
-    loadData();
+    try {
+      await InventoryService.saveBOM(payload);
+      await loadData();
 
-    Swal.fire({
-      icon: "success",
-      title: editingBomId ? "BOM Updated!" : "BOM Saved Successfully!",
-      text: editingBomId ? "New revision recorded in history." : "BOM initial version (V1) saved.",
-      timer: 1600,
-      showConfirmButton: false
-    });
+      Swal.fire({
+        icon: "success",
+        title: editingBomId ? "BOM Updated!" : "BOM Saved Successfully!",
+        text: editingBomId ? "New revision recorded in history." : "BOM initial version (V1) saved.",
+        timer: 1600,
+        showConfirmButton: false
+      });
 
-    setModalOpen(false);
-    setActiveTab("list");
-    navigate("/inventory/bom");
+      setModalOpen(false);
+      setActiveTab("list");
+      navigate("/inventory/bom");
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Save Failed", msg || "Could not save BOM to database.", "error");
+    }
   };
 
   // Clone BOM
-  const handleCloneBOM = (bom) => {
+  const handleCloneBOM = async (bom) => {
     const cloned = {
       ...bom,
       id: undefined,
       bomNumber: `${bom.bomNumber}-COPY`,
       name: `${bom.name} (Clone)`
     };
-    InventoryService.saveBOM(cloned);
-    loadData();
+    try {
+      await InventoryService.saveBOM(cloned);
+      await loadData();
 
-    Swal.fire({
-      icon: "success",
-      title: "BOM Cloned",
-      text: `Cloned as ${cloned.bomNumber}.`,
-      timer: 1400,
-      showConfirmButton: false
-    });
+      Swal.fire({
+        icon: "success",
+        title: "BOM Cloned",
+        text: `Cloned as ${cloned.bomNumber}.`,
+        timer: 1400,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Clone Failed", msg || "Could not clone BOM.", "error");
+    }
   };
 
   // Delete BOM
@@ -523,48 +548,58 @@ export default function BOMManagementPage() {
       confirmButtonColor: "#ef4444",
       cancelButtonColor: "#64748b",
       confirmButtonText: "Yes, Delete"
-    }).then((res) => {
+    }).then(async (res) => {
       if (res.isConfirmed) {
-        InventoryService.deleteBOM(bom.id);
-        loadData();
-        Swal.fire({
-          icon: "success",
-          title: "BOM Deleted",
-          timer: 1200,
-          showConfirmButton: false
-        });
+        try {
+          await InventoryService.deleteBOM(bom.id);
+          await loadData();
+          Swal.fire({
+            icon: "success",
+            title: "BOM Deleted",
+            timer: 1200,
+            showConfirmButton: false
+          });
+        } catch (err) {
+          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+          Swal.fire("Delete Failed", msg || "Could not delete BOM.", "error");
+        }
       }
     });
   };
 
   // 1-Click Purchase Requisition for Shortages
-  const handleRaiseRequisitionForShortages = () => {
+  const handleRaiseRequisitionForShortages = async () => {
     if (!availabilityReport) return;
     const shortages = availabilityReport.components.filter((c) => c.shortageQty > 0);
     if (shortages.length === 0) return;
 
-    InventoryService.saveRequisition({
-      requestedBy: "Production Lead (BOM Shortage Automation)",
-      departmentProject: `Assembly Batch: ${availabilityReport.finishedProductName} (${unitsToProduce} units)`,
-      priority: "Urgent",
-      requiredDate: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0],
-      purpose: `Shortage replenishment for manufacturing ${unitsToProduce} units of ${availabilityReport.finishedProductName}`,
-      items: shortages.map((s) => ({
-        sku: s.sku,
-        name: s.name,
-        qty: s.shortageQty,
-        notes: `Shortage for BOM ${availabilityReport.bomNumber}`
-      }))
-    });
+    try {
+      await InventoryService.saveRequisition({
+        requestedBy: "Production Lead (BOM Shortage Automation)",
+        departmentProject: `Assembly Batch: ${availabilityReport.finishedProductName} (${unitsToProduce} units)`,
+        priority: "Urgent",
+        requiredDate: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0],
+        purpose: `Shortage replenishment for manufacturing ${unitsToProduce} units of ${availabilityReport.finishedProductName}`,
+        items: shortages.map((s) => ({
+          sku: s.sku,
+          name: s.name,
+          qty: s.shortageQty,
+          notes: `Shortage for BOM ${availabilityReport.bomNumber}`
+        }))
+      });
 
-    Swal.fire({
-      icon: "success",
-      title: "Material Requisition Created!",
-      text: `Urgent requisition raised for ${shortages.length} shortage components. View in Material Movement.`,
-      confirmButtonColor: "#2563eb"
-    });
+      Swal.fire({
+        icon: "success",
+        title: "Material Requisition Created!",
+        text: `Urgent requisition raised for ${shortages.length} shortage components. View in Material Movement.`,
+        confirmButtonColor: "#2563eb"
+      });
 
-    setSelectedBOM(null);
+      setSelectedBOM(null);
+    } catch (err) {
+      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
+      Swal.fire("Error", msg || "Could not raise requisition.", "error");
+    }
   };
 
   // Filtered BOMs for List View
@@ -587,7 +622,7 @@ export default function BOMManagementPage() {
 
       let matchFeasibility = true;
       if (feasibilityFilter !== "all") {
-        const rep = InventoryService.checkBOMAvailability(b.id, 1, null);
+        const rep = InventoryService.computeBOMAvailability(b, products, 1, null);
         if (feasibilityFilter === "ready") {
           matchFeasibility = rep && rep.canAssemble;
         } else if (feasibilityFilter === "shortage") {
@@ -597,7 +632,7 @@ export default function BOMManagementPage() {
 
       return matchSearch && matchCategory && matchFeasibility;
     });
-  }, [boms, searchQuery, selectedCategory, feasibilityFilter]);
+  }, [boms, products, searchQuery, selectedCategory, feasibilityFilter]);
 
   // Reset page when filter changes
   useEffect(() => {
@@ -1100,7 +1135,7 @@ export default function BOMManagementPage() {
                   const mCost = (bom.components || []).reduce((s, c) => s + (c.qty || 0) * (c.unitCost || 0), 0);
                   const lCost = Number(bom.laborCost) || 0;
                   const estimatedUnitCost = mCost + lCost;
-                  const rep = InventoryService.checkBOMAvailability(bom.id, 1, null);
+                  const rep = InventoryService.computeBOMAvailability(bom, products, 1, null);
                   const isReady = rep && rep.canAssemble;
                   const latest = getLatestVersion(bom);
                   const totalVersions = bom.versions?.length || 1;
@@ -1272,7 +1307,7 @@ export default function BOMManagementPage() {
                       paginatedBoms.map((bom, idx) => {
                         const mCost = (bom.components || []).reduce((s, c) => s + (c.qty || 0) * (c.unitCost || 0), 0);
                         const lCost = Number(bom.laborCost) || 0;
-                        const rep = InventoryService.checkBOMAvailability(bom.id, 1, null);
+                        const rep = InventoryService.computeBOMAvailability(bom, products, 1, null);
                         const isReady = rep && rep.canAssemble;
                         const latest = getLatestVersion(bom);
                         const totalVersions = bom.versions?.length || 1;
