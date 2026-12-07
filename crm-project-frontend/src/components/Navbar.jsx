@@ -65,23 +65,60 @@ function generateRandomPassword() {
   return pass;
 }
 
+/* ─── current user helper ──────────────────────────────────── */
+function getCurrentUserSnapshot() {
+  const token = localStorage.getItem("access") || localStorage.getItem("access_token") || "";
+  return {
+    id: localStorage.getItem("user_id") || "",
+    email: localStorage.getItem("user_email") || "",
+    mobileNo: localStorage.getItem("user_mobile") || "",
+    name: localStorage.getItem("user_name") || "",
+    role: (localStorage.getItem("user_role") || "").trim().toLowerCase(),
+    isSuperuser: localStorage.getItem("user_is_superuser") === "true",
+    hasToken: Boolean(token)
+  };
+}
+
+function checkIsAdminUser(user) {
+  if (!user) return false;
+  const r = (user.role || "").trim().toLowerCase();
+  return Boolean(user.isSuperuser || r === "admin" || r === "superadmin" || r === "super admin");
+}
+
+function isOwnedByCurrentUser(currentUser, ownerId, ownerEmail, ownerName) {
+  if (!currentUser) return false;
+  if (ownerId && currentUser.id && String(ownerId) === String(currentUser.id)) {
+    return true;
+  }
+  if (ownerEmail && currentUser.email && ownerEmail.trim().toLowerCase() === currentUser.email.trim().toLowerCase()) {
+    return true;
+  }
+  if (!ownerId && !ownerEmail && ownerName && currentUser.name) {
+    return ownerName.trim().toLowerCase() === currentUser.name.trim().toLowerCase();
+  }
+  return false;
+}
+
 /* ─── notification builder ──────────────────────────────────── */
-function buildNotifications(leadsArr) {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
+function buildNotifications(leadsArr = [], serviceArr = [], currentUser = getCurrentUserSnapshot()) {
+  if (!currentUser?.hasToken) return [];
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   const items = [];
 
-  const currentRole = (localStorage.getItem("user_role") || "").toLowerCase();
-  const isSuper = currentRole === "admin" || !currentRole;
-  const isDesigner = currentRole === "designer";
-  const isSales = currentRole === "sales" || (!isSuper && !isDesigner);
+  const currentRole = (currentUser.role || "").toLowerCase();
+  const isAdmin = checkIsAdminUser(currentUser);
+  const isDesigner = !isAdmin && currentRole.includes("designer");
+  const isTechnician = !isAdmin && (currentRole.includes("technician") || currentRole === "tech");
 
-  // 1. Password Reset Requests (For Admin)
+  // 1. Password Reset Requests (Pending = Admin ONLY; Completed = Admin or the requesting employee)
   try {
     const passwordRequests = JSON.parse(localStorage.getItem("nnit_password_reset_requests") || "[]");
-    passwordRequests.forEach(req => {
-      if (req.status === "pending" && (isSuper || currentRole === "admin")) {
-        const email = req.employeeEmail || "pravin123@gmail.com";
-        const name = req.employeeName || (email.includes("@") ? email.split("@")[0] : "Pravin Dare");
+    passwordRequests.forEach((req) => {
+      const email = req.employeeEmail || "";
+      const name = req.employeeName || (email.includes("@") ? email.split("@")[0] : "Staff");
+      if (req.status === "pending" && isAdmin) {
         items.push({
           id: `pwd-${req.id}`,
           reqId: req.id,
@@ -89,12 +126,28 @@ function buildNotifications(leadsArr) {
           category: "requests",
           badge: "PASSWORD REQUEST",
           title: "Password Change Requested",
-          body: `Staff member ${email} (${email}) has requested a password change.`,
+          body: `Staff member ${name}${email ? ` (${email})` : ""} has requested a password change.`,
           employeeEmail: email,
           employeeName: name,
           time: req.requestDate || new Date().toISOString(),
           path: "/accounts",
           actionType: "change_password",
+        });
+      } else if (
+        req.status === "completed" &&
+        currentUser.email &&
+        email.toLowerCase() === currentUser.email.toLowerCase()
+      ) {
+        items.push({
+          id: `pwd-done-${req.id}`,
+          type: "password_completed",
+          category: "requests",
+          badge: "PASSWORD UPDATED",
+          title: "Your Password Was Reset by Admin",
+          body: `Your password reset request (${email}) has been completed by Administrator.`,
+          time: req.completedDate || req.resetDate || new Date().toISOString(),
+          path: "/profile",
+          actionType: "mark_read",
         });
       }
     });
@@ -105,58 +158,101 @@ function buildNotifications(leadsArr) {
   // 2. Design Requests & CAD Drawings
   try {
     const existingReqs = JSON.parse(localStorage.getItem("nnit_design_requests") || "[]");
-    existingReqs.forEach(req => {
-      if ((isDesigner || isSuper) && (req.status === "pending_drawing" || req.status === "drawing_completed")) {
-        items.push({
-          id: `design-sent-${req.id}`,
-          type: "design_sent",
-          category: "requests",
-          badge: "DESIGN REQUEST",
-          title: "New Design Request Sent",
-          body: `${req.customerName || "Customer"} — Sent by ${req.salesPersonName || "Sales Person"}`,
-          time: req.sentDate || new Date().toISOString(),
-          path: "/designer-leads",
-          actionType: "view",
-        });
+    existingReqs.forEach((req) => {
+      // Pending / revision drawing requests -> Admin & Designer ONLY
+      if (req.status === "pending_drawing" || req.status === "revision_requested") {
+        const targetedDesigner = Boolean(req.assignedDesignerId || req.assignedDesignerEmail);
+        const isMyDesignTask =
+          !targetedDesigner ||
+          isOwnedByCurrentUser(currentUser, req.assignedDesignerId, req.assignedDesignerEmail, req.assignedDesignerName);
+        if (isAdmin || (isDesigner && isMyDesignTask)) {
+          items.push({
+            id: `design-sent-${req.id}-v${req.current_version || 1}`,
+            type: "design_sent",
+            category: "requests",
+            badge: req.status === "revision_requested" ? "REVISION REQUEST" : "DESIGN REQUEST",
+            title: req.status === "revision_requested" ? "Design Revision Requested" : "New Design Request Sent",
+            body: `${req.customerName || "Customer"} — Sent by ${req.salesPersonName || "Sales Person"}`,
+            time: req.revisionRequestedDate || req.sentDate || new Date().toISOString(),
+            path: "/designer-leads",
+            actionType: "view",
+          });
+        }
       }
 
-      if ((isSales || isSuper) && (req.status === "drawing_completed" || req.status === "attached_to_quotation")) {
-        items.push({
-          id: `design-done-${req.id}`,
-          type: "design_completed",
-          category: "quotations",
-          badge: "VERSION",
-          title: "Quotation Version Updated",
-          body: `Quotation #${req.id || "101"} updated with ${req.drawingTitle || "new CAD version"}.`,
-          time: req.completedDate || req.sentDate || new Date().toISOString(),
-          path: "/design-drawings",
-          actionType: "mark_read",
-        });
+      // Completed drawing / attached to quotation -> Admin OR the Sales owner who requested it
+      if (req.status === "drawing_completed" || req.status === "attached_to_quotation") {
+        const isRequester = isOwnedByCurrentUser(
+          currentUser,
+          req.created_by_id || req.userId,
+          req.salesPersonEmail,
+          req.salesPersonName
+        );
+        if (isAdmin || (!isDesigner && !isTechnician && isRequester)) {
+          items.push({
+            id: `design-done-${req.id}-v${req.current_version || 1}`,
+            type: "design_completed",
+            category: "quotations",
+            badge: "VERSION",
+            title: "Design Drawing Ready",
+            body: `${req.customerName || "Project"} updated with ${req.drawingTitle || "new CAD drawing"}.`,
+            time: req.completedDate || req.sentDate || new Date().toISOString(),
+            path: "/design-drawings",
+            actionType: "mark_read",
+          });
+        }
       }
     });
   } catch (e) {
     console.error("Design notifications parse error", e);
   }
 
-  // 3. Leads & Follow-ups
-  leadsArr.forEach(lead => {
-    const name = lead.customer_name || lead.name || "Customer";
+  // 3. Leads & Follow-ups (Admin = all; logged-in user = only assigned/created leads)
+  (leadsArr || []).forEach((lead) => {
+    const assignedId = lead.assign_to;
+    const assignedEmail = lead.assign_to_details?.email || "";
+    const createdId = lead.creatd_by;
+    const createdEmail = lead.creatd_by_details?.email || "";
 
-    // New lead added
+    const assignedToMe =
+      (assignedId && currentUser.id && String(assignedId) === String(currentUser.id)) ||
+      (assignedEmail && currentUser.email && assignedEmail.toLowerCase() === currentUser.email.toLowerCase());
+    const createdUnassignedByMe =
+      !assignedId &&
+      ((createdId && currentUser.id && String(createdId) === String(currentUser.id)) ||
+        (createdEmail && currentUser.email && createdEmail.toLowerCase() === currentUser.email.toLowerCase()));
+
+    if (!isAdmin) {
+      if (isDesigner || isTechnician) {
+        if (!assignedToMe) return;
+      } else if (!assignedToMe && !createdUnassignedByMe) {
+        return;
+      }
+    }
+
+    const name = lead.customer_name || lead.name || "Customer";
+    const assigneeLabel =
+      isAdmin && (lead.assign_to_details?.full_name || lead.assign_to_details?.email)
+        ? ` • Assigned: ${lead.assign_to_details.full_name || lead.assign_to_details.email}`
+        : "";
+
+    // New lead added today
     const created = new Date(lead.created_at || lead.date);
-    created.setHours(0, 0, 0, 0);
-    if (created.getTime() === today.getTime()) {
-      items.push({
-        id: `new-${lead.id}`,
-        type: `new_lead`,
-        category: "leads",
-        badge: "NEW LEAD",
-        title: "New Lead Received",
-        body: `${name} — ${lead.lead_source || "Web Inquiry"}`,
-        time: lead.created_at || lead.date,
-        path: "/leads",
-        actionType: "mark_read",
-      });
+    if (!isNaN(created.getTime())) {
+      created.setHours(0, 0, 0, 0);
+      if (created.getTime() === today.getTime()) {
+        items.push({
+          id: `new-${lead.id}`,
+          type: "new_lead",
+          category: "leads",
+          badge: "NEW LEAD",
+          title: "New Lead Received",
+          body: `${name} — ${lead.lead_source || "Web Inquiry"}${assigneeLabel}`,
+          time: lead.created_at || lead.date,
+          path: "/leads",
+          actionType: "mark_read",
+        });
+      }
     }
 
     // Converted lead
@@ -167,104 +263,133 @@ function buildNotifications(leadsArr) {
         category: "leads",
         badge: "CONVERTED",
         title: "Lead Converted to Customer",
-        body: `${name} has been successfully converted.`,
+        body: `${name} has been successfully converted.${assigneeLabel}`,
         time: lead.converted_at,
         path: "/customer",
         actionType: "mark_read",
       });
     }
 
-    // Overdue follow-up
-    if (lead.followup_date && lead.status !== "closed") {
-      const fu = new Date(lead.followup_date); fu.setHours(0, 0, 0, 0);
-      if (fu < today) {
-        items.push({
-          id: `over-${lead.id}`,
-          type: "overdue",
-          category: "followups",
-          badge: "OVERDUE",
-          title: "Overdue Follow-up Required",
-          body: `Follow-up with ${name} was due on ${fmtDate(lead.followup_date)}.`,
-          time: lead.followup_date,
-          path: "/leads",
-          actionType: "mark_read",
-        });
-      } else if (fu.getTime() === today.getTime()) {
-        items.push({
-          id: `today-${lead.id}`,
-          type: "today_followup",
-          category: "followups",
-          badge: "FOLLOW-UP",
-          title: "Today's Follow-up Scheduled",
-          body: `Follow-up scheduled today with ${name}.`,
-          time: lead.followup_date,
-          path: "/leads",
-          actionType: "mark_read",
-        });
+    // Overdue / Today follow-up
+    const isClosed = ["closed", "close_win", "close_loss", "closed_win", "closed_loss"].includes(
+      (lead.status || "").toLowerCase()
+    );
+    if (lead.followup_date && !isClosed) {
+      const fu = new Date(lead.followup_date);
+      if (!isNaN(fu.getTime())) {
+        fu.setHours(0, 0, 0, 0);
+        if (fu < today) {
+          items.push({
+            id: `over-${lead.id}`,
+            type: "overdue",
+            category: "followups",
+            badge: "OVERDUE",
+            title: "Overdue Follow-up Required",
+            body: `Follow-up with ${name} was due on ${fmtDate(lead.followup_date)}.${assigneeLabel}`,
+            time: lead.followup_date,
+            path: "/leads",
+            actionType: "mark_read",
+          });
+        } else if (fu.getTime() === today.getTime()) {
+          items.push({
+            id: `today-${lead.id}`,
+            type: "today_followup",
+            category: "followups",
+            badge: "FOLLOW-UP",
+            title: "Today's Follow-up Scheduled",
+            body: `Follow-up scheduled today with ${name}.${assigneeLabel}`,
+            time: lead.followup_date,
+            path: "/leads",
+            actionType: "mark_read",
+          });
+        }
       }
     }
   });
 
-  // 4. Default Seed/Demo Notifications matching CRM screenshot (if list is short)
-  const defaultSeeds = [
-    {
-      id: "demo-ver-1",
-      type: "version_update",
-      category: "quotations",
-      badge: "VERSION",
-      title: "Quotation Version Updated",
-      body: "Quotation # updated to a new version.",
-      time: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
-      path: "/quotation",
-      actionType: "mark_read",
-    },
-    {
-      id: "demo-pwd-1",
-      reqId: "demo-pwd-1",
-      type: "password_reset",
-      category: "requests",
-      badge: "PASSWORD REQUEST",
-      title: "Password Change Requested",
-      body: "Staff member pravin123@gmail.com (pravin123@gmail.com) has requested a password change.",
-      employeeEmail: "pravin123@gmail.com",
-      employeeName: "Pravin Dare",
-      time: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-      path: "/accounts",
-      actionType: "change_password",
-    },
-    {
-      id: "demo-over-1",
-      type: "overdue",
-      category: "followups",
-      badge: "OVERDUE",
-      title: "Overdue Follow-up Required",
-      body: "Follow-up with AKSN was due on 2026-07-29.",
-      time: "2026-07-29T10:00:00.000Z",
-      path: "/leads",
-      actionType: "mark_read",
-    },
-    {
-      id: "demo-over-2",
-      type: "overdue",
-      category: "followups",
-      badge: "OVERDUE",
-      title: "Overdue Follow-up Required",
-      body: "Follow-up with Teim was due on 2026-07-27.",
-      time: "2026-07-27T10:00:00.000Z",
-      path: "/leads",
-      actionType: "mark_read",
-    },
-  ];
+  // 4. Service Requests (Admin = all pending/due; Technician = only jobs assigned to that technician)
+  (serviceArr || []).forEach((srv) => {
+    const srvStatus = (srv.status || "").toLowerCase();
+    if (srvStatus === "completed" || srvStatus === "cancelled") return;
 
-  // Merge items ensuring unique IDs
-  const itemMap = new Map();
-  items.forEach(it => itemMap.set(it.id, it));
-  defaultSeeds.forEach(seed => {
-    if (!itemMap.has(seed.id)) {
-      itemMap.set(seed.id, seed);
+    const tech = srv.assigned_technician_details;
+    const isMyService = Boolean(
+      tech &&
+        ((tech.email && currentUser.email && tech.email.toLowerCase() === currentUser.email.toLowerCase()) ||
+          (tech.phone && currentUser.mobileNo && tech.phone === currentUser.mobileNo) ||
+          (!tech.email && tech.name && currentUser.name && tech.name.toLowerCase() === currentUser.name.toLowerCase()))
+    );
+
+    if (!isAdmin && !(isTechnician && isMyService)) return;
+
+    const custName = srv.customer_details?.name || srv.customer_details?.company_name || "Customer";
+    const srvCode = srv.service_id || `SRV-${srv.id}`;
+    const techLabel = isAdmin && tech?.name ? ` • Tech: ${tech.name}` : isAdmin ? " • Unassigned" : "";
+    const targetPath = isTechnician ? "/technician-work-list" : "/services";
+
+    const sched = srv.scheduled_date ? new Date(srv.scheduled_date) : null;
+    if (sched && !isNaN(sched.getTime())) {
+      sched.setHours(0, 0, 0, 0);
+      if (sched < today) {
+        items.push({
+          id: `srv-over-${srv.id}`,
+          type: "service_overdue",
+          category: "services",
+          badge: "SERVICE OVERDUE",
+          title: `Overdue Service: ${srvCode}`,
+          body: `${srv.title || "Service Visit"} for ${custName} (Due ${fmtDate(srv.scheduled_date)})${techLabel}`,
+          time: srv.scheduled_date,
+          path: targetPath,
+          actionType: "mark_read",
+        });
+        return;
+      }
+      if (sched.getTime() === today.getTime()) {
+        items.push({
+          id: `srv-today-${srv.id}`,
+          type: "service_due",
+          category: "services",
+          badge: "SERVICE TODAY",
+          title: `Service Scheduled Today: ${srvCode}`,
+          body: `${srv.title || "Service Visit"} for ${custName}${techLabel}`,
+          time: srv.scheduled_date,
+          path: targetPath,
+          actionType: "mark_read",
+        });
+        return;
+      }
+    }
+
+    if (isTechnician && isMyService) {
+      items.push({
+        id: `srv-assigned-${srv.id}`,
+        type: "service_assigned",
+        category: "services",
+        badge: "ASSIGNED JOB",
+        title: `Assigned Service: ${srvCode}`,
+        body: `${srv.title || "Service Visit"} for ${custName}${srv.scheduled_date ? ` on ${fmtDate(srv.scheduled_date)}` : ""}`,
+        time: srv.assigned_at || srv.updated_at || srv.created_at || new Date().toISOString(),
+        path: targetPath,
+        actionType: "mark_read",
+      });
+    } else if (isAdmin && srvStatus === "unassigned") {
+      items.push({
+        id: `srv-unassigned-${srv.id}`,
+        type: "service_due",
+        category: "services",
+        badge: "UNASSIGNED SERVICE",
+        title: `Technician Needed: ${srvCode}`,
+        body: `${srv.title || "Service Visit"} for ${custName} is awaiting technician assignment.`,
+        time: srv.created_at || new Date().toISOString(),
+        path: targetPath,
+        actionType: "mark_read",
+      });
     }
   });
 
+  // Merge items ensuring unique IDs and newest first
+  const itemMap = new Map();
+  items.forEach((it) => itemMap.set(it.id, it));
   return Array.from(itemMap.values()).sort((a, b) => new Date(b.time) - new Date(a.time));
 }
 
@@ -285,6 +410,7 @@ function NotifTypeIcon({ type }) {
         </div>
       );
     case "overdue":
+    case "service_overdue":
       return (
         <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-500 flex items-center justify-center shrink-0 shadow-xs">
           <FiAlertCircle className="w-5 h-5" />
@@ -293,12 +419,15 @@ function NotifTypeIcon({ type }) {
     case "today_followup":
     case "new_lead":
     case "design_sent":
+    case "service_due":
+    case "service_assigned":
       return (
         <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 flex items-center justify-center shrink-0 shadow-xs">
           <FiTarget className="w-5 h-5" />
         </div>
       );
     case "converted":
+    case "password_completed":
       return (
         <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0 shadow-xs">
           <FiUserCheck className="w-5 h-5" />
@@ -320,7 +449,8 @@ const Navbar = ({ onMenuClick }) => {
   const searchRef  = useRef(null);
   const drawerRef  = useRef(null);
 
-  const [isAuthenticated, setIsAuthenticated]   = useState(true);
+  const [currentUser, setCurrentUser]           = useState(() => getCurrentUserSnapshot());
+  const [isAuthenticated, setIsAuthenticated]   = useState(() => Boolean(localStorage.getItem("access")));
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery]           = useState("");
   const [searchResults, setSearchResults]       = useState([]);
@@ -337,71 +467,156 @@ const Navbar = ({ onMenuClick }) => {
   const [newPasswordInput, setNewPasswordInput] = useState("Pass@FQBFds");
   const [resettingPassword, setResettingPassword] = useState(false);
 
+  const userStorageKey = currentUser.id || currentUser.email || "guest";
+  const readStorageKey = `notif_read_${userStorageKey}`;
+  const deletedStorageKey = `notif_deleted_${userStorageKey}`;
+
   const [readIds, setReadIds] = useState(() => {
-    try { return new Set(JSON.parse(localStorage.getItem("notif_read") || "[]")); }
+    try { return new Set(JSON.parse(localStorage.getItem(`notif_read_${getCurrentUserSnapshot().id || getCurrentUserSnapshot().email || "guest"}`) || "[]")); }
     catch { return new Set(); }
   });
 
   const [deletedIds, setDeletedIds] = useState(() => {
-    try { return new Set(JSON.parse(localStorage.getItem("notif_deleted") || "[]")); }
+    try { return new Set(JSON.parse(localStorage.getItem(`notif_deleted_${getCurrentUserSnapshot().id || getCurrentUserSnapshot().email || "guest"}`) || "[]")); }
     catch { return new Set(); }
   });
+
+  useEffect(() => {
+    try {
+      setReadIds(new Set(JSON.parse(localStorage.getItem(readStorageKey) || "[]")));
+      setDeletedIds(new Set(JSON.parse(localStorage.getItem(deletedStorageKey) || "[]")));
+    } catch {
+      setReadIds(new Set());
+      setDeletedIds(new Set());
+    }
+    setActiveTab("all");
+  }, [readStorageKey, deletedStorageKey]);
 
   /* ── Auth Check ── */
   const handleLogout = useCallback(() => {
     setIsAuthenticated(false);
+    setNotifications([]);
+    setCurrentUser(getCurrentUserSnapshot());
     logoutUser(true);
   }, []);
 
   const checkAuth = useCallback(async () => {
     const token = localStorage.getItem("access");
-    if (!token) return setIsAuthenticated(true); // Keep UI responsive
+    if (!token) {
+      setIsAuthenticated(false);
+      setCurrentUser(getCurrentUserSnapshot());
+      return;
+    }
+    setIsAuthenticated(true);
     const BASE_API = import.meta.env.VITE_BASE_API_URL;
-    if (!BASE_API) return;
+    if (!BASE_API) {
+      setCurrentUser(getCurrentUserSnapshot());
+      return;
+    }
     try {
-      const res = await fetch(`${BASE_API}/auth/dj-rest-auth/user/`, {
+      const res = await fetch(`${BASE_API.replace(/\/$/, "")}/auth/me/`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) setIsAuthenticated(true);
-    } catch { /* silent */ }
+      if (res.ok) {
+        const me = await res.json();
+        const roleName = (me.role?.name || (me.is_superuser ? "admin" : "")).trim();
+        const fullName = `${me.first_name || ""} ${me.last_name || ""}`.trim() || me.email || "";
+        if (me.id) localStorage.setItem("user_id", String(me.id));
+        if (me.email) localStorage.setItem("user_email", me.email);
+        if (me.mobile_no) localStorage.setItem("user_mobile", me.mobile_no);
+        if (roleName) localStorage.setItem("user_role", roleName);
+        if (fullName) localStorage.setItem("user_name", fullName);
+        localStorage.setItem("user_is_superuser", me.is_superuser ? "true" : "false");
+        setIsAuthenticated(true);
+        setCurrentUser(getCurrentUserSnapshot());
+      } else if (res.status === 401) {
+        setIsAuthenticated(false);
+      }
+    } catch {
+      setCurrentUser(getCurrentUserSnapshot());
+    }
   }, []);
 
   useEffect(() => {
     const pub = ["/login", "/register"];
     if (!pub.includes(location.pathname)) checkAuth();
-  }, [location, checkAuth]);
+  }, [location.pathname, checkAuth]);
 
   /* ── Fetch Notifications ── */
   const fetchNotifications = useCallback(async () => {
+    const userSnap = getCurrentUserSnapshot();
     const token = localStorage.getItem("access");
-    const BASE_API = import.meta.env.VITE_BASE_API_URL;
-    let arr = [];
-    if (token && BASE_API) {
-      try {
-        const res = await fetch(`${BASE_API}/lead/lead/?page_size=500`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          arr = Array.isArray(data) ? data : data?.results || [];
-        }
-      } catch { /* silent fallback */ }
+    const BASE_API = (import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+    if (!token || !userSnap.hasToken) {
+      setNotifications([]);
+      return;
     }
-    const built = buildNotifications(arr);
-    setNotifications(built);
+
+    const isAdmin = checkIsAdminUser(userSnap);
+    const r = (userSnap.role || "").toLowerCase();
+    const isDesigner = !isAdmin && r.includes("designer");
+    const isTechnician = !isAdmin && (r.includes("technician") || r === "tech");
+
+    let leadsArr = [];
+    let serviceArr = [];
+
+    const requests = [];
+    if (BASE_API && (isAdmin || (!isDesigner && !isTechnician))) {
+      requests.push(
+        fetch(`${BASE_API}/lead/lead/?page_size=500`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then(async (res) => {
+            if (!res.ok) return [];
+            const data = await res.json();
+            return Array.isArray(data) ? data : data?.results || [];
+          })
+          .catch(() => [])
+          .then((arr) => { leadsArr = arr; })
+      );
+    }
+
+    if (BASE_API && (isAdmin || isTechnician)) {
+      requests.push(
+        fetch(`${BASE_API}/api/services/service-requests/?include_all=true&page_size=200`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then(async (res) => {
+            if (!res.ok) return [];
+            const data = await res.json();
+            return Array.isArray(data) ? data : data?.results || [];
+          })
+          .catch(() => [])
+          .then((arr) => { serviceArr = arr; })
+      );
+    }
+
+    if (requests.length > 0) {
+      await Promise.allSettled(requests);
+    }
+
+    setNotifications(buildNotifications(leadsArr, serviceArr, userSnap));
   }, []);
 
   useEffect(() => {
     fetchNotifications();
+    const handleAuthRefresh = () => {
+      setCurrentUser(getCurrentUserSnapshot());
+      checkAuth().finally(() => fetchNotifications());
+    };
+    window.addEventListener("authChange", handleAuthRefresh);
     window.addEventListener("passwordResetRequested", fetchNotifications);
+    window.addEventListener("designRequestUpdated", fetchNotifications);
     window.addEventListener("storage", fetchNotifications);
     const id = setInterval(fetchNotifications, 10_000);
     return () => {
       clearInterval(id);
+      window.removeEventListener("authChange", handleAuthRefresh);
       window.removeEventListener("passwordResetRequested", fetchNotifications);
+      window.removeEventListener("designRequestUpdated", fetchNotifications);
       window.removeEventListener("storage", fetchNotifications);
     };
-  }, [fetchNotifications]);
+  }, [fetchNotifications, checkAuth]);
 
   /* ── Notification Actions ── */
   const handleRefresh = async () => {
@@ -414,27 +629,27 @@ const Navbar = ({ onMenuClick }) => {
     if (e) e.stopPropagation();
     const next = new Set([...readIds, id]);
     setReadIds(next);
-    localStorage.setItem("notif_read", JSON.stringify([...next]));
+    localStorage.setItem(readStorageKey, JSON.stringify([...next]));
   };
 
   const markAllRead = () => {
     const allIds = new Set([...readIds, ...notifications.map(n => n.id)]);
     setReadIds(allIds);
-    localStorage.setItem("notif_read", JSON.stringify([...allIds]));
+    localStorage.setItem(readStorageKey, JSON.stringify([...allIds]));
   };
 
   const deleteNotif = (id, e) => {
     if (e) e.stopPropagation();
     const next = new Set([...deletedIds, id]);
     setDeletedIds(next);
-    localStorage.setItem("notif_deleted", JSON.stringify([...next]));
+    localStorage.setItem(deletedStorageKey, JSON.stringify([...next]));
   };
 
   const clearAll = () => {
     const visibleIds = visibleNotifications.map(n => n.id);
     const next = new Set([...deletedIds, ...visibleIds]);
     setDeletedIds(next);
-    localStorage.setItem("notif_deleted", JSON.stringify([...next]));
+    localStorage.setItem(deletedStorageKey, JSON.stringify([...next]));
   };
 
   // Handle clicking notification card or Change Password button
@@ -446,8 +661,8 @@ const Navbar = ({ onMenuClick }) => {
       setResetModalTarget({
         id: n.reqId || n.id,
         notifId: n.id,
-        email: n.employeeEmail || "pravin123@gmail.com",
-        name: n.employeeName || "Pravin Dare",
+        email: n.employeeEmail || "",
+        name: n.employeeName || "Staff Member",
       });
     } else {
       setShowBell(false);
@@ -465,6 +680,22 @@ const Navbar = ({ onMenuClick }) => {
     try {
       const targetEmail = resetModalTarget.email;
       const reqId = resetModalTarget.id;
+      const BASE_API = (import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+      const token = localStorage.getItem("access");
+
+      if (BASE_API && token) {
+        await fetch(`${BASE_API}/auth/admin-reset-password/`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            email: targetEmail,
+            new_password: newPasswordInput,
+          }),
+        }).catch(() => null);
+      }
 
       // Update localStorage nnit_password_reset_requests
       const existingReqs = JSON.parse(localStorage.getItem("nnit_password_reset_requests") || "[]");
@@ -507,6 +738,25 @@ const Navbar = ({ onMenuClick }) => {
     }
   };
 
+  // Role-based visible category tabs
+  const isAdminView = checkIsAdminUser(currentUser);
+  const currentRoleLower = (currentUser.role || "").toLowerCase();
+  const isDesignerView = !isAdminView && currentRoleLower.includes("designer");
+  const isTechView = !isAdminView && (currentRoleLower.includes("technician") || currentRoleLower === "tech");
+
+  const availableTabs = [
+    { id: "all", label: "All" },
+    ...(isAdminView || isDesignerView ? [{ id: "requests", label: "Requests" }] : []),
+    ...(isAdminView || (!isDesignerView && !isTechView)
+      ? [
+          { id: "followups", label: "Follow-ups" },
+          { id: "leads", label: "Leads" },
+          { id: "quotations", label: "Quotations" },
+        ]
+      : []),
+    ...(isAdminView || isTechView ? [{ id: "services", label: "Services" }] : []),
+  ];
+
   // Filter out deleted items
   const activeNotifications = notifications.filter(n => !deletedIds.has(n.id));
   const unreadCount = activeNotifications.filter(n => !readIds.has(n.id)).length;
@@ -514,10 +764,11 @@ const Navbar = ({ onMenuClick }) => {
   // Filter by category tab
   const visibleNotifications = activeNotifications.filter(n => {
     if (activeTab === "all") return true;
-    if (activeTab === "requests") return n.category === "requests" || n.type === "password_reset" || n.type === "design_sent";
+    if (activeTab === "requests") return n.category === "requests" || n.type === "password_reset" || n.type === "password_completed" || n.type === "design_sent";
     if (activeTab === "followups") return n.category === "followups" || n.type === "overdue" || n.type === "today_followup";
     if (activeTab === "leads") return n.category === "leads" || n.type === "new_lead" || n.type === "converted";
     if (activeTab === "quotations") return n.category === "quotations" || n.type === "version_update" || n.type === "design_completed";
+    if (activeTab === "services") return n.category === "services" || n.type?.startsWith("service_");
     return true;
   });
 
@@ -555,11 +806,12 @@ const Navbar = ({ onMenuClick }) => {
         <div className="flex items-center gap-3">
           <button onClick={handleToggleMobileMenu}
             className="md:hidden p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition"
-            title="Toggle Sidebar">
-            <FontAwesomeIcon icon={faBars} />
+            title="Toggle Sidebar"
+            aria-label="Toggle navigation menu">
+            <FontAwesomeIcon icon={faBars} aria-hidden="true" />
           </button>
           <Link to="/dashboard" className="flex items-center">
-            <img src={logoNNIT} alt="NNIT" className="h-10 w-auto object-contain" />
+            <img src={logoNNIT} alt="NNIT" width="96" height="40" className="h-10 w-auto object-contain" />
           </Link>
         </div>
 
@@ -700,7 +952,11 @@ const Navbar = ({ onMenuClick }) => {
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-blue-100/90 mt-0.5">Real-time CRM alerts & updates</p>
+                      <p className="text-xs text-blue-100/90 mt-0.5">
+                        {isAdminView
+                          ? "Admin View — All CRM alerts & requests"
+                          : `Showing alerts for ${currentUser.name || currentUser.email || "your account"}`}
+                      </p>
                     </div>
                   </div>
 
@@ -727,13 +983,7 @@ const Navbar = ({ onMenuClick }) => {
 
                 {/* Category Tabs Row (Vibrant White Pill for Active Tab) */}
                 <div className="flex items-center gap-2 mt-5 overflow-x-auto no-scrollbar pb-1 relative z-10">
-                  {[
-                    { id: "all", label: "All" },
-                    { id: "requests", label: "Requests" },
-                    { id: "followups", label: "Follow-ups" },
-                    { id: "leads", label: "Leads" },
-                    { id: "quotations", label: "Quotations" },
-                  ].map(tab => {
+                  {availableTabs.map(tab => {
                     const isActive = activeTab === tab.id;
                     return (
                       <button
@@ -819,9 +1069,10 @@ const Navbar = ({ onMenuClick }) => {
                                 let badgeColor = "text-blue-600";
                                 if (n.badge === "VERSION") badgeColor = "text-purple-600";
                                 if (n.badge === "PASSWORD REQUEST") badgeColor = "text-amber-600";
-                                if (n.badge === "OVERDUE") badgeColor = "text-red-600";
-                                if (n.badge === "FOLLOW-UP" || n.badge === "NEW LEAD") badgeColor = "text-indigo-600";
-                                if (n.badge === "CONVERTED") badgeColor = "text-emerald-600";
+                                if (n.badge === "OVERDUE" || n.badge === "SERVICE OVERDUE") badgeColor = "text-red-600";
+                                if (n.badge === "FOLLOW-UP" || n.badge === "NEW LEAD" || n.badge === "SERVICE TODAY" || n.badge === "ASSIGNED JOB") badgeColor = "text-indigo-600";
+                                if (n.badge === "CONVERTED" || n.badge === "PASSWORD UPDATED") badgeColor = "text-emerald-600";
+                                if (n.badge === "UNASSIGNED SERVICE") badgeColor = "text-amber-600";
                                 return (
                                   <span className={`${badgeColor} font-extrabold text-[11px] uppercase tracking-wider`}>
                                     {n.badge}
@@ -912,10 +1163,10 @@ const Navbar = ({ onMenuClick }) => {
               {/* Info Box */}
               <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs text-slate-700 space-y-1.5">
                 <div>
-                  Target Employee Email: <strong className="text-slate-900 font-semibold">{resetModalTarget.email || "pravin123@gmail.com"}</strong>
+                  Target Employee Email: <strong className="text-slate-900 font-semibold">{resetModalTarget.email || "—"}</strong>
                 </div>
                 <div>
-                  Employee Name: <strong className="text-slate-900 font-semibold">{resetModalTarget.name || "Pravin Dare"}</strong>
+                  Employee Name: <strong className="text-slate-900 font-semibold">{resetModalTarget.name || "Staff Member"}</strong>
                 </div>
               </div>
 
@@ -983,10 +1234,11 @@ const Navbar = ({ onMenuClick }) => {
             onClick={e => e.stopPropagation()}>
 
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 shrink-0">
-              <img src={logoNNIT} alt="NNIT" style={{ height: "26px" }} />
+              <img src={logoNNIT} alt="NNIT" width="62" height="26" style={{ height: "26px", width: "auto" }} />
               <button onClick={() => setIsMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
                 className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100">
-                <FontAwesomeIcon icon={faXmark} />
+                <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
               </button>
             </div>
 

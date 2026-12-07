@@ -57,10 +57,12 @@ export function useUserRole(baseApi) {
           healDesignRequests(resolvedName);
         }
         if (data.email) localStorage.setItem("user_email", data.email);
+        if (data.mobile_no) localStorage.setItem("user_mobile", data.mobile_no);
         if (data.first_name) localStorage.setItem("user_first_name", data.first_name);
         if (data.last_name) localStorage.setItem("user_last_name", data.last_name);
         if (data.id) localStorage.setItem("user_id", String(data.id));
         if (data.role?.name) localStorage.setItem("user_role", data.role.name);
+        localStorage.setItem("user_is_superuser", data.is_superuser ? "true" : "false");
       })
       .catch(err => {
         console.error("Failed to fetch user role:", err);

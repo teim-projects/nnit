@@ -58,18 +58,18 @@ def _adjust_warehouse_stock(product, warehouse, *, on_hand_delta=0, set_on_hand=
         stock.receipt_quantity = Decimal(str(stock.receipt_quantity)) + Decimal(str(receipt_delta))
     if sent_delta:
         stock.sent_quantity = Decimal(str(stock.sent_quantity)) + Decimal(str(sent_delta))
-    if reserved_delta:
-        stock.allocated_quantity = max(Decimal('0.00'), Decimal(str(stock.allocated_quantity)) + Decimal(str(reserved_delta)))
 
     if set_on_hand is not None:
         stock.on_hand_quantity = max(Decimal('0.00'), Decimal(str(set_on_hand)))
     elif on_hand_delta:
         stock.on_hand_quantity = max(Decimal('0.00'), Decimal(str(stock.on_hand_quantity)) + Decimal(str(on_hand_delta)))
     elif set_opening is not None or receipt_delta or sent_delta:
-        # Keep on_hand in sync if ledger quantities changed directly
+        # Keep on_hand in sync as Opening + Receipt - Sent
         calc_closing = Decimal(str(stock.opening_quantity)) + Decimal(str(stock.receipt_quantity)) - Decimal(str(stock.sent_quantity))
         stock.on_hand_quantity = max(Decimal('0.00'), calc_closing)
 
+    stock.allocated_quantity = Decimal('0.00')
+    stock.approved_quantity = stock.on_hand_quantity
     stock.save()
     return stock
 
@@ -353,17 +353,27 @@ class MaterialRequisitionSerializer(serializers.ModelSerializer):
 
     def _save_items(self, mr, items_data):
         mr.items.all().delete()
+        total_val = Decimal('0.00')
         for item in items_data:
             prod = _resolve_product(item)
             if not prod:
                 continue
+            qty = Decimal(str(item.get('quantity') or item.get('qty') or 1))
+            rate = Decimal(str(item.get('rate') if item.get('rate') is not None else (prod.cost_price or 0)))
+            val = Decimal(str(item.get('value') if item.get('value') is not None else (qty * rate)))
+            total_val += val
             MaterialRequisitionItem.objects.create(
                 mr=mr,
                 product=prod,
                 uom=item.get('uom') or (prod.uom.code if prod.uom else 'NOS'),
-                quantity=Decimal(str(item.get('quantity') or item.get('qty') or 1)),
+                quantity=qty,
+                rate=rate,
+                value=val,
                 notes=item.get('notes') or '',
             )
+        if not mr.total_value and total_val:
+            mr.total_value = total_val
+            mr.save(update_fields=['total_value'])
 
     @transaction.atomic
     def create(self, validated_data):
@@ -405,17 +415,42 @@ class MaterialTransferNoteSerializer(serializers.ModelSerializer):
         model = MaterialTransferNote
         fields = '__all__'
 
-    def _save_items(self, mtn, items_data):
-        mtn.items.all().delete()
-        for item in items_data:
-            prod = _resolve_product(item)
-            if not prod:
-                continue
-            MaterialTransferNoteItem.objects.create(
-                mtn=mtn,
-                product=prod,
-                quantity=Decimal(str(item.get('quantity') or item.get('qty') or 1)),
-            )
+    def _save_items_and_maybe_post(self, mtn, items_data):
+        if items_data is not None:
+            mtn.items.all().delete()
+            total_val = Decimal('0.00')
+            for item in items_data:
+                prod = _resolve_product(item)
+                if not prod:
+                    continue
+                qty = Decimal(str(item.get('quantity') or item.get('qty') or 1))
+                rate = Decimal(str(item.get('rate') if item.get('rate') is not None else (prod.cost_price or 0)))
+                val = Decimal(str(item.get('value') if item.get('value') is not None else (qty * rate)))
+                total_val += val
+                MaterialTransferNoteItem.objects.create(
+                    mtn=mtn,
+                    product=prod,
+                    uom=item.get('uom') or (prod.uom.code if prod.uom else 'NOS'),
+                    quantity=qty,
+                    rate=rate,
+                    value=val,
+                )
+            if not mtn.total_value and total_val:
+                mtn.total_value = total_val
+                mtn.save(update_fields=['total_value'])
+
+        is_draft = str(mtn.status or '').lower() == 'draft'
+        if not is_draft and not mtn.stock_posted:
+            src_wh = mtn.source_warehouse or _resolve_warehouse()
+            dst_wh = mtn.destination_warehouse
+            for line in mtn.items.select_related('product').all():
+                qty = line.quantity or Decimal('0')
+                if qty > 0 and src_wh:
+                    _adjust_warehouse_stock(line.product, src_wh, on_hand_delta=-qty, sent_delta=qty)
+                    if mtn.transfer_type == 'transfer' and dst_wh and dst_wh.id != src_wh.id:
+                        _adjust_warehouse_stock(line.product, dst_wh, on_hand_delta=qty, receipt_delta=qty)
+            mtn.stock_posted = True
+            mtn.save(update_fields=['stock_posted'])
 
     @transaction.atomic
     def create(self, validated_data):
@@ -423,17 +458,17 @@ class MaterialTransferNoteSerializer(serializers.ModelSerializer):
         if not validated_data.get('mtn_number'):
             prefix = 'TRF' if validated_data.get('transfer_type') == 'transfer' else 'MTN'
             validated_data['mtn_number'] = _gen_doc_number(prefix)
+        validated_data['stock_posted'] = False
         mtn = super().create(validated_data)
-        if items_data:
-            self._save_items(mtn, items_data)
+        self._save_items_and_maybe_post(mtn, items_data)
         return mtn
 
     @transaction.atomic
     def update(self, instance, validated_data):
         items_data = validated_data.pop('items_payload', None)
+        validated_data.pop('stock_posted', None)
         mtn = super().update(instance, validated_data)
-        if items_data is not None:
-            self._save_items(mtn, items_data)
+        self._save_items_and_maybe_post(mtn, items_data)
         return mtn
 
 
@@ -460,16 +495,28 @@ class DeliveryChallanSerializer(serializers.ModelSerializer):
     def _save_items_and_post(self, dc, items_data):
         if items_data is not None:
             dc.items.all().delete()
+            total_val = Decimal('0.00')
             for item in items_data:
                 prod = _resolve_product(item)
                 if not prod:
                     continue
+                qty = Decimal(str(item.get('quantity') or item.get('qty') or 1))
+                rate = Decimal(str(item.get('rate') if item.get('rate') is not None else (prod.cost_price or 0)))
+                val = Decimal(str(item.get('value') if item.get('value') is not None else (qty * rate)))
+                total_val += val
                 DeliveryChallanItem.objects.create(
                     dc=dc,
                     product=prod,
-                    quantity=Decimal(str(item.get('quantity') or item.get('qty') or 1)),
+                    uom=item.get('uom') or (prod.uom.code if prod.uom else 'NOS'),
+                    quantity=qty,
+                    rate=rate,
+                    value=val,
                 )
-        if not dc.stock_posted:
+            if not dc.total_value and total_val:
+                dc.total_value = total_val
+                dc.save(update_fields=['total_value'])
+        is_draft = str(dc.status or '').lower() == 'draft'
+        if not is_draft and not dc.stock_posted:
             wh = dc.dispatch_warehouse or _resolve_warehouse()
             for line in dc.items.select_related('product').all():
                 qty = line.quantity or Decimal('0')
@@ -520,16 +567,28 @@ class MaterialReturnSerializer(serializers.ModelSerializer):
     def _save_items_and_post(self, ret, items_data):
         if items_data is not None:
             ret.items.all().delete()
+            total_val = Decimal('0.00')
             for item in items_data:
                 prod = _resolve_product(item)
                 if not prod:
                     continue
+                qty = Decimal(str(item.get('quantity') or item.get('qty') or 1))
+                rate = Decimal(str(item.get('rate') if item.get('rate') is not None else (prod.cost_price or 0)))
+                val = Decimal(str(item.get('value') if item.get('value') is not None else (qty * rate)))
+                total_val += val
                 MaterialReturnItem.objects.create(
                     material_return=ret,
                     product=prod,
-                    quantity=Decimal(str(item.get('quantity') or item.get('qty') or 1)),
+                    uom=item.get('uom') or (prod.uom.code if prod.uom else 'NOS'),
+                    quantity=qty,
+                    rate=rate,
+                    value=val,
                 )
-        if not ret.stock_posted:
+            if not ret.total_value and total_val:
+                ret.total_value = total_val
+                ret.save(update_fields=['total_value'])
+        is_draft = str(ret.status or '').lower() == 'draft'
+        if not is_draft and not ret.stock_posted:
             wh = ret.receiving_warehouse or _resolve_warehouse()
             for line in ret.items.select_related('product').all():
                 qty = line.quantity or Decimal('0')
@@ -580,6 +639,7 @@ class StockAdjustmentSerializer(serializers.ModelSerializer):
     def _save_items_and_post(self, adj, items_data):
         if items_data is not None:
             adj.items.all().delete()
+            total_val = Decimal('0.00')
             for item in items_data:
                 prod = _resolve_product(item)
                 if not prod:
@@ -587,14 +647,23 @@ class StockAdjustmentSerializer(serializers.ModelSerializer):
                 sys_qty = Decimal(str(item.get('system_quantity') or item.get('systemQty') or 0))
                 phys_qty = Decimal(str(item.get('physical_quantity') or item.get('physicalQty') or 0))
                 diff = Decimal(str(item.get('difference_quantity') if item.get('difference_quantity') is not None else item.get('diff', phys_qty - sys_qty)))
+                rate = Decimal(str(item.get('rate') if item.get('rate') is not None else (prod.cost_price or 0)))
+                val = Decimal(str(item.get('value') if item.get('value') is not None else (diff * rate)))
+                total_val += val
                 StockAdjustmentItem.objects.create(
                     adjustment=adj,
                     product=prod,
+                    uom=item.get('uom') or (prod.uom.code if prod.uom else 'NOS'),
                     system_quantity=sys_qty,
                     physical_quantity=phys_qty,
                     difference_quantity=diff,
+                    rate=rate,
+                    value=val,
                     reason=item.get('reason') or '',
                 )
+            if not adj.total_value and total_val:
+                adj.total_value = total_val
+                adj.save(update_fields=['total_value'])
         if not adj.stock_posted:
             wh = adj.warehouse or _resolve_warehouse()
             for line in adj.items.select_related('product').all():

@@ -13,8 +13,6 @@ export default function AddDesignerSendModal({
   token = "",
   initialData = null,
 }) {
-  if (!open) return null;
-
   const [availableLeads, setAvailableLeads] = useState([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState("");
@@ -158,6 +156,8 @@ export default function AddDesignerSendModal({
       setSelectedLeadId("");
     }
   }, [initialData]);
+
+  if (!open) return null;
 
   // Handle lead prefill selection
   const handleLeadSelect = (e) => {

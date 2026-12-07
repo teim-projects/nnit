@@ -17,7 +17,8 @@ import {
   AlertCircle,
   Eye,
   Edit2,
-  Trash2
+  Trash2,
+  Star
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { InventoryService } from "../../services/inventoryService";
@@ -105,6 +106,12 @@ export default function InventoryProcurement() {
     return sum + accepted * rate;
   }, 0);
 
+  const mrTotalValue = mrItems.reduce((sum, item) => {
+    const qty = Number(item.qty) || 0;
+    const rate = Number(item.rate ?? 0) || 0;
+    return sum + qty * rate;
+  }, 0);
+
   const buildGrnItemsFromPo = (po) => {
     if (!po || !Array.isArray(po.items)) return [];
     return po.items.map((i) => {
@@ -130,7 +137,7 @@ export default function InventoryProcurement() {
 
   const loadData = async () => {
     try {
-      const [venList, mrList, poList, grnList, prodList, whList] = await Promise.all([
+      const [venRes, mrRes, poRes, grnRes, prodRes, whRes] = await Promise.allSettled([
         InventoryService.getVendors(),
         InventoryService.getRequisitions(),
         InventoryService.getPurchaseOrders(),
@@ -138,12 +145,12 @@ export default function InventoryProcurement() {
         InventoryService.getProducts(),
         InventoryService.getWarehouses()
       ]);
-      setVendors(venList);
-      setRequisitions(mrList);
-      setPos(poList);
-      setGrns(grnList);
-      setProducts(prodList);
-      setWarehouses(whList);
+      if (venRes.status === "fulfilled") setVendors(venRes.value);
+      if (mrRes.status === "fulfilled") setRequisitions(mrRes.value);
+      if (poRes.status === "fulfilled") setPos(poRes.value);
+      if (grnRes.status === "fulfilled") setGrns(grnRes.value);
+      if (prodRes.status === "fulfilled") setProducts(prodRes.value);
+      if (whRes.status === "fulfilled") setWarehouses(whRes.value);
     } catch (err) {
       console.error("Failed to load procurement data:", err);
     }
@@ -178,6 +185,8 @@ export default function InventoryProcurement() {
         phone: "",
         city: "Pune",
         state: "Maharashtra",
+        pan: "",
+        creditDays: 30,
         paymentTerms: "Net 30 Days",
         rating: 4.8,
         status: "Active"
@@ -258,10 +267,14 @@ export default function InventoryProcurement() {
       setMrItems(
         (item.items || []).map((it) => {
           const prod = products.find((p) => p.sku === it.sku);
+          const qty = Number(it.qty) || 1;
+          const rate = Number(it.rate ?? prod?.costPrice ?? 0);
           return {
             ...it,
             uom: it.uom || prod?.uom || "NOS",
-            qty: Number(it.qty) || 1,
+            qty,
+            rate,
+            value: Number((qty * rate).toFixed(2)),
             notes: it.notes || ""
           };
         })
@@ -330,15 +343,31 @@ export default function InventoryProcurement() {
     if (!selectedMrProductSku) return;
     const prod = products.find((p) => p.sku === selectedMrProductSku);
     if (!prod) return;
+    const defaultRate = Number(prod.costPrice) || 0;
     const existingIdx = mrItems.findIndex((i) => i.sku === prod.sku);
     if (existingIdx >= 0) {
       const updated = [...mrItems];
-      updated[existingIdx] = { ...updated[existingIdx], qty: (Number(updated[existingIdx].qty) || 0) + 1 };
+      const nextQty = (Number(updated[existingIdx].qty) || 0) + 1;
+      const rate = Number(updated[existingIdx].rate ?? defaultRate) || 0;
+      updated[existingIdx] = {
+        ...updated[existingIdx],
+        qty: nextQty,
+        rate,
+        value: Number((nextQty * rate).toFixed(2))
+      };
       setMrItems(updated);
     } else {
       setMrItems([
         ...mrItems,
-        { sku: prod.sku, name: prod.name, uom: prod.uom || "NOS", qty: 1, notes: "" }
+        {
+          sku: prod.sku,
+          name: prod.name,
+          uom: prod.uom || "NOS",
+          qty: 1,
+          rate: defaultRate,
+          value: Number(defaultRate.toFixed(2)),
+          notes: ""
+        }
       ]);
     }
     setSelectedMrProductSku("");
@@ -507,12 +536,24 @@ export default function InventoryProcurement() {
           ? "Approved"
           : "Pending";
 
+        const enrichedMrItems = mrItems.map((it) => {
+          const qty = Number(it.qty) || 1;
+          const rate = Number(it.rate ?? 0) || 0;
+          return {
+            ...it,
+            qty,
+            rate,
+            value: Number((qty * rate).toFixed(2))
+          };
+        });
+
         await InventoryService.saveRequisition({
           ...formData,
           departmentProject: combinedDeptProj,
+          totalValue: Number(mrTotalValue.toFixed(2)),
           status: nextStatus,
           ...(isEditing ? { id: editingId } : {}),
-          items: mrItems
+          items: enrichedMrItems
         });
       } else if (activeTab === "pos") {
         if (!isDraft && !formData.vendorId && !formData.vendorName) {
@@ -780,8 +821,16 @@ export default function InventoryProcurement() {
                         <div>{v.phone}</div>
                         <div className="text-[11px] text-blue-600">{v.email}</div>
                       </td>
-                      <td className="p-3.5 text-slate-600 font-medium">{v.paymentTerms}</td>
-                      <td className="p-3.5 text-center font-bold text-amber-600">★ {v.rating}</td>
+                      <td className="p-3.5 text-slate-600 font-medium">
+                        <div>{v.paymentTerms || "Net 30 Days"}</div>
+                        <div className="text-[11px] text-slate-400">{v.creditDays ?? 30} Days Credit</div>
+                      </td>
+                      <td className="p-3.5 text-center">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-700 font-bold text-xs">
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                          <span>{Number(v.rating ?? 4.5).toFixed(1)}</span>
+                        </span>
+                      </td>
                       <td className="p-3.5 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button
@@ -827,6 +876,7 @@ export default function InventoryProcurement() {
                   <th className="p-3.5">Date / Required</th>
                   <th className="p-3.5">Priority</th>
                   <th className="p-3.5">Items Required</th>
+                  <th className="p-3.5 text-right">Est. Value (₹)</th>
                   <th className="p-3.5 text-center">Status</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
@@ -834,12 +884,16 @@ export default function InventoryProcurement() {
               <tbody className="divide-y divide-slate-100">
                 {filteredRequisitions.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="p-8 text-center text-slate-400 font-medium">
+                    <td colSpan="9" className="p-8 text-center text-slate-400 font-medium">
                       No material requisitions found. Click "New Material Request" to add one.
                     </td>
                   </tr>
                 ) : (
-                  filteredRequisitions.map((mr) => (
+                  filteredRequisitions.map((mr) => {
+                    const mrVal =
+                      Number(mr.totalValue ?? 0) ||
+                      (mr.items || []).reduce((s, it) => s + Number(it.value ?? (Number(it.qty) || 0) * Number(it.rate ?? 0)), 0);
+                    return (
                     <tr key={mr.id} className="hover:bg-slate-50 transition">
                       <td className="p-3.5 font-mono font-bold text-indigo-700">{mr.mrNumber}</td>
                       <td className="p-3.5 font-semibold text-slate-800">{mr.requestedBy}</td>
@@ -878,6 +932,9 @@ export default function InventoryProcurement() {
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
+                      </td>
+                      <td className="p-3.5 text-right font-mono font-bold text-slate-900">
+                        {formatINR(mrVal)}
                       </td>
                       <td className="p-3.5 text-center">
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
@@ -924,7 +981,8 @@ export default function InventoryProcurement() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -1030,6 +1088,7 @@ export default function InventoryProcurement() {
                   <th className="p-3.5">Received Date</th>
                   <th className="p-3.5">Challan / Invoice No</th>
                   <th className="p-3.5">Received By</th>
+                  <th className="p-3.5 text-right">Total Value (₹)</th>
                   <th className="p-3.5 text-center">Stock Effect</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
@@ -1037,12 +1096,16 @@ export default function InventoryProcurement() {
               <tbody className="divide-y divide-slate-100">
                 {filteredGrns.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="p-8 text-center text-slate-400 font-medium">
+                    <td colSpan="10" className="p-8 text-center text-slate-400 font-medium">
                       No GRN records found. Click "Generate GRN" to add one.
                     </td>
                   </tr>
                 ) : (
-                  filteredGrns.map((g) => (
+                  filteredGrns.map((g) => {
+                    const grnVal =
+                      Number(g.totalValue ?? 0) ||
+                      (g.items || []).reduce((s, it) => s + Number(it.amount ?? (Number(it.acceptedQty) || 0) * Number(it.rate ?? 0)), 0);
+                    return (
                     <tr key={g.id} className="hover:bg-slate-50 transition">
                       <td className="p-3.5 font-mono font-bold text-indigo-700">{g.grnNumber}</td>
                       <td className="p-3.5 font-mono text-slate-600">{g.poNumber || "Direct"}</td>
@@ -1051,6 +1114,7 @@ export default function InventoryProcurement() {
                       <td className="p-3.5 text-slate-500">{g.receivedDate}</td>
                       <td className="p-3.5 font-mono text-slate-600">{g.challanNo || "—"}</td>
                       <td className="p-3.5 text-slate-600">{g.receivedBy}</td>
+                      <td className="p-3.5 text-right font-mono font-bold text-slate-900">{formatINR(grnVal)}</td>
                       <td className="p-3.5 text-center">
                         {g.status === "Draft" ? (
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 inline-flex items-center justify-center gap-1">
@@ -1088,7 +1152,8 @@ export default function InventoryProcurement() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -1156,7 +1221,7 @@ export default function InventoryProcurement() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                           GSTIN Number
@@ -1166,6 +1231,18 @@ export default function InventoryProcurement() {
                           value={formData.gstin || ""}
                           onChange={(e) => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
                           placeholder="27AABCM8821Q1ZV"
+                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                          PAN
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.pan || ""}
+                          onChange={(e) => setFormData({ ...formData, pan: e.target.value.toUpperCase() })}
+                          placeholder="AABCG1234F"
                           className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         />
                       </div>
@@ -1210,37 +1287,167 @@ export default function InventoryProcurement() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
+                      <div className="sm:col-span-2">
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                           Payment Terms
                         </label>
-                        <select
-                          value={formData.paymentTerms || "Net 30 Days"}
+                        <input
+                          type="text"
+                          value={formData.paymentTerms ?? ""}
                           onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
-                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        >
-                          <option value="Net 15 Days">Net 15 Days</option>
-                          <option value="Net 30 Days">Net 30 Days</option>
-                          <option value="Net 45 Days">Net 45 Days</option>
-                          <option value="Advance 100%">Advance 100%</option>
-                          <option value="Advance 20% Net 30">Advance 20% Net 30</option>
-                        </select>
+                          placeholder="Enter or select payment terms (e.g. Net 30 Days, 50% Advance)..."
+                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {[
+                            { label: "Net 15 Days", days: 15 },
+                            { label: "Net 30 Days", days: 30 },
+                            { label: "Net 45 Days", days: 45 },
+                            { label: "Net 60 Days", days: 60 },
+                            { label: "Advance 100%", days: 0 },
+                            { label: "50% Adv / 50% Delivery", days: 0 },
+                            { label: "COD", days: 0 },
+                          ].map((preset) => {
+                            const isSelected = (formData.paymentTerms || "") === preset.label;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() =>
+                                  setFormData({
+                                    ...formData,
+                                    paymentTerms: preset.label,
+                                    creditDays: preset.days,
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition cursor-pointer ${
+                                  isSelected
+                                    ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
+                                    : "bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-700"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                          Rating
+                          Credit Days
                         </label>
                         <input
                           type="number"
-                          step="0.1"
-                          min="1"
-                          max="5"
-                          value={formData.rating || 4.5}
-                          onChange={(e) => setFormData({ ...formData, rating: Number(e.target.value) })}
+                          min="0"
+                          value={formData.creditDays ?? 30}
+                          onChange={(e) => setFormData({ ...formData, creditDays: Math.max(0, Number(e.target.value) || 0) })}
                           className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                         />
                       </div>
+                    </div>
+
+                    {/* Interactive Supplier Rating */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Supplier Rating (1.0 – 5.0)
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2 bg-white border border-slate-200 rounded-xl">
+                        <div className="flex items-center gap-1.5">
+                          {[1, 2, 3, 4, 5].map((starVal) => {
+                            const currentRating = Number(formData.rating ?? 4.5);
+                            const filled = starVal <= Math.round(currentRating);
+                            return (
+                              <button
+                                key={starVal}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, rating: starVal })}
+                                title={`Set rating to ${starVal}.0`}
+                                className="p-1 rounded-lg hover:bg-amber-50 transition cursor-pointer"
+                              >
+                                <Star
+                                  className={`w-5 h-5 transition ${
+                                    filled
+                                      ? "fill-amber-400 text-amber-500"
+                                      : "text-slate-300 hover:text-amber-300"
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                          <span className="ml-2 text-xs font-bold text-slate-700">
+                            {Number(formData.rating ?? 4.5).toFixed(1)} / 5.0
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-400">Exact Score:</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="1"
+                            max="5"
+                            value={formData.rating ?? 4.5}
+                            onChange={(e) => {
+                              const val = Math.min(5, Math.max(1, Number(e.target.value) || 1));
+                              setFormData({ ...formData, rating: val });
+                            }}
+                            className="w-20 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                          City
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.city || ""}
+                          onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                          placeholder="e.g. Pune"
+                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                          State
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.state || ""}
+                          onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                          placeholder="e.g. Maharashtra"
+                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                          Status
+                        </label>
+                        <select
+                          value={formData.status || "Active"}
+                          onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                          className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        >
+                          <option value="Active">Active</option>
+                          <option value="Inactive">Inactive</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Address
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={formData.address || ""}
+                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                        placeholder="Full vendor address..."
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      />
                     </div>
                   </div>
                 )}
@@ -1420,68 +1627,120 @@ export default function InventoryProcurement() {
                           No items added
                         </div>
                       ) : (
+                        <>
                         <div className="border border-slate-200 rounded-xl overflow-x-auto">
                           <table className="w-full text-left text-xs">
                             <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
                               <tr>
                                 <th className="py-2.5 px-3 w-10">#</th>
                                 <th className="py-2.5 px-3">Product</th>
-                                <th className="py-2.5 px-3 w-20">UOM</th>
-                                <th className="py-2.5 px-3 w-28">Qty</th>
+                                <th className="py-2.5 px-3 w-16">UOM</th>
+                                <th className="py-2.5 px-3 text-right w-24">Available</th>
+                                <th className="py-2.5 px-3 text-center w-24">Qty</th>
+                                <th className="py-2.5 px-3 text-right w-28">Rate (₹)</th>
+                                <th className="py-2.5 px-3 text-right w-28">Value</th>
                                 <th className="py-2.5 px-3">Notes</th>
                                 <th className="py-2.5 px-3 w-10"></th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {mrItems.map((item, idx) => (
-                                <tr key={`${item.sku}-${idx}`} className="hover:bg-slate-50/60">
-                                  <td className="py-2.5 px-3 text-slate-500 font-medium">{idx + 1}</td>
-                                  <td className="py-2.5 px-3">
-                                    <div className="font-semibold text-slate-800">{item.name}</div>
-                                    <div className="text-[10px] font-mono text-slate-400">{item.sku}</div>
-                                  </td>
-                                  <td className="py-2.5 px-3 text-slate-600 font-medium">{item.uom || "NOS"}</td>
-                                  <td className="py-2.5 px-3">
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      value={item.qty}
-                                      onChange={(e) => {
-                                        const updated = [...mrItems];
-                                        updated[idx] = { ...updated[idx], qty: Math.max(1, Number(e.target.value) || 1) };
-                                        setMrItems(updated);
-                                      }}
-                                      className="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-center font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                                    />
-                                  </td>
-                                  <td className="py-2.5 px-3">
-                                    <input
-                                      type="text"
-                                      value={item.notes || ""}
-                                      onChange={(e) => {
-                                        const updated = [...mrItems];
-                                        updated[idx] = { ...updated[idx], notes: e.target.value };
-                                        setMrItems(updated);
-                                      }}
-                                      placeholder="Optional specification..."
-                                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                                    />
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => setMrItems(mrItems.filter((_, i) => i !== idx))}
-                                      className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                                      title="Remove Item"
-                                    >
-                                      <X className="w-4 h-4" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
+                              {mrItems.map((item, idx) => {
+                                const avail = getProductCurrentStock(item.sku, formData.warehouseId);
+                                const rate = Number(item.rate ?? 0) || 0;
+                                const lineVal = (Number(item.qty) || 0) * rate;
+                                return (
+                                  <tr key={`${item.sku}-${idx}`} className="hover:bg-slate-50/60">
+                                    <td className="py-2.5 px-3 text-slate-500 font-medium">{idx + 1}</td>
+                                    <td className="py-2.5 px-3">
+                                      <div className="font-semibold text-slate-800">{item.name}</div>
+                                      <div className="text-[10px] font-mono text-slate-400">{item.sku}</div>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-slate-600 font-medium">{item.uom || "NOS"}</td>
+                                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-700">
+                                      {avail.toLocaleString("en-IN")}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center">
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        value={item.qty}
+                                        onChange={(e) => {
+                                          const updated = [...mrItems];
+                                          const qty = Math.max(1, Number(e.target.value) || 1);
+                                          updated[idx] = {
+                                            ...updated[idx],
+                                            qty,
+                                            value: Number((qty * rate).toFixed(2))
+                                          };
+                                          setMrItems(updated);
+                                        }}
+                                        className="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-center font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                      />
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={item.rate ?? 0}
+                                        onChange={(e) => {
+                                          const updated = [...mrItems];
+                                          const nextRate = Math.max(0, Number(e.target.value) || 0);
+                                          const qty = Number(updated[idx].qty) || 1;
+                                          updated[idx] = {
+                                            ...updated[idx],
+                                            rate: nextRate,
+                                            value: Number((qty * nextRate).toFixed(2))
+                                          };
+                                          setMrItems(updated);
+                                        }}
+                                        className="w-24 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-right font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                      />
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-bold text-slate-900">
+                                      {formatINR(lineVal)}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <input
+                                        type="text"
+                                        value={item.notes || ""}
+                                        onChange={(e) => {
+                                          const updated = [...mrItems];
+                                          updated[idx] = { ...updated[idx], notes: e.target.value };
+                                          setMrItems(updated);
+                                        }}
+                                        placeholder="Optional specification..."
+                                        className="w-full min-w-[120px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                      />
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() => setMrItems(mrItems.filter((_, i) => i !== idx))}
+                                        className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                                        title="Remove Item"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
+                        <div className="flex justify-end pt-1">
+                          <div className="w-full sm:w-80 bg-blue-50/70 border border-blue-200/80 rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+                            <div>
+                              <div className="text-xs font-bold text-blue-900">Total Estimated Value</div>
+                              <div className="text-[11px] font-medium text-blue-700">
+                                {mrItems.length} line item{mrItems.length === 1 ? "" : "s"}
+                              </div>
+                            </div>
+                            <span className="text-sm font-black text-blue-800">{formatINR(mrTotalValue)}</span>
+                          </div>
+                        </div>
+                        </>
                       )}
                     </div>
                   </>
@@ -2043,79 +2302,64 @@ export default function InventoryProcurement() {
         </div>
       )}
 
-      {/* ── VIEW DETAILS MODAL ── */}
+      {/* ── VIEW DETAILS MODAL (Clean Underlined Spec Layout) ── */}
       {viewModalOpen && viewItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
-          <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full p-6 animate-scale-up max-h-[90vh] overflow-y-auto ${
-            activeTab === "vendors" ? "max-w-xl" : "max-w-3xl"
+          <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full animate-scale-up flex flex-col max-h-[90vh] overflow-hidden ${
+            activeTab === "vendors" ? "max-w-2xl" : "max-w-3xl"
           }`}>
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-blue-50 text-blue-600 font-bold">
-                  {activeTab === "vendors" && <Factory className="w-5 h-5" />}
-                  {activeTab === "requisitions" && <ClipboardList className="w-5 h-5" />}
-                  {activeTab === "pos" && <ShoppingCart className="w-5 h-5" />}
-                  {activeTab === "grn" && <CheckCircle2 className="w-5 h-5" />}
-                </span>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    {activeTab === "vendors" && `Vendor Details: ${viewItem.name}`}
-                    {activeTab === "requisitions" && `Material Requisition: ${viewItem.mrNumber}`}
-                    {activeTab === "pos" && `Purchase Order: ${viewItem.poNumber}`}
-                    {activeTab === "grn" && `Goods Receipt Note: ${viewItem.grnNumber}`}
-                  </h2>
-                  <span className="text-[11px] font-mono text-slate-400">ID #{viewItem.id}</span>
-                </div>
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {activeTab === "vendors" && (viewItem.name || "Vendor Details")}
+                  {activeTab === "requisitions" && `Material Requisition — ${viewItem.mrNumber}`}
+                  {activeTab === "pos" && `Purchase Order — ${viewItem.poNumber}`}
+                  {activeTab === "grn" && `Goods Receipt Note — ${viewItem.grnNumber}`}
+                </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setViewModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* View Details Content */}
-            <div className="space-y-4 text-xs">
-              {/* Vendor View */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+              {/* Vendor View (Clean 2-Column Underlined Rows) */}
               {activeTab === "vendors" && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Vendor Code</span>
-                    <span className="font-mono font-bold text-blue-700 text-sm">{viewItem.code}</span>
+                <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
+                    {[
+                      ["Vendor Code", viewItem.code || "—", true],
+                      ["Contact Person", viewItem.contactPerson || "—", false],
+                      ["Mobile", viewItem.phone || "—", false],
+                      ["Email", viewItem.email || "—", false],
+                      ["GSTIN", viewItem.gstin || "—", true],
+                      ["PAN", viewItem.pan || "—", true],
+                      ["City", viewItem.city || "—", false],
+                      ["State", viewItem.state || "—", false],
+                      ["Payment Terms", viewItem.paymentTerms || "Net 30 Days", false],
+                      ["Credit Days", String(viewItem.creditDays ?? 30), false],
+                      ["Status", viewItem.status || "Active", false],
+                      ["Rating", `★ ${viewItem.rating || "4.5"}`, false],
+                    ].map(([label, val, mono]) => (
+                      <div key={label} className="flex items-center justify-between gap-4 py-2.5 border-b border-slate-100">
+                        <span className="text-slate-500">{label}</span>
+                        <span className={`font-medium text-slate-900 text-right ${mono ? "font-mono" : ""}`}>
+                          {val}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Company Name</span>
-                    <span className="font-bold text-slate-900 text-sm">{viewItem.name}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">GSTIN</span>
-                    <span className="font-mono text-slate-800">{viewItem.gstin || "—"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Contact Person</span>
-                    <span className="font-semibold text-slate-900">{viewItem.contactPerson || "—"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Phone Number</span>
-                    <span className="font-semibold text-slate-800">{viewItem.phone || "—"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Email Address</span>
-                    <span className="text-blue-600">{viewItem.email || "—"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Payment Terms</span>
-                    <span className="font-medium text-slate-800">{viewItem.paymentTerms || "Net 30 Days"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Supplier Rating</span>
-                    <span className="font-bold text-amber-600 text-sm">★ {viewItem.rating || "5.0"}</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 col-span-2">
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">City / Location</span>
-                    <span className="text-slate-800">{viewItem.city ? `${viewItem.city}, ${viewItem.state || "Maharashtra"}` : "Maharashtra, India"}</span>
-                  </div>
+                  {viewItem.address && (
+                    <div className="pt-3 text-xs text-slate-500">
+                      <span className="font-semibold text-slate-700">Address: </span>
+                      {viewItem.address}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2192,30 +2436,52 @@ export default function InventoryProcurement() {
                             <th className="p-2.5">Item Name / SKU</th>
                             <th className="p-2.5">UOM</th>
                             <th className="p-2.5 text-right">Quantity</th>
+                            <th className="p-2.5 text-right">Rate</th>
+                            <th className="p-2.5 text-right">Value</th>
                             <th className="p-2.5">Notes</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {viewItem.items?.length ? (
-                            viewItem.items.map((it, idx) => (
-                              <tr key={idx}>
-                                <td className="p-2.5 text-slate-400">{idx + 1}</td>
-                                <td className="p-2.5">
-                                  <div className="font-semibold text-slate-800">{it.name}</div>
-                                  <div className="text-[10px] font-mono text-slate-400">{it.sku}</div>
-                                </td>
-                                <td className="p-2.5 text-slate-600">{it.uom || "NOS"}</td>
-                                <td className="p-2.5 text-right font-bold text-slate-900">{it.qty}</td>
-                                <td className="p-2.5 text-slate-500">{it.notes || "—"}</td>
-                              </tr>
-                            ))
+                            viewItem.items.map((it, idx) => {
+                              const rate = Number(it.rate ?? 0);
+                              const val = Number(it.value ?? (Number(it.qty) || 0) * rate);
+                              return (
+                                <tr key={idx}>
+                                  <td className="p-2.5 text-slate-400">{idx + 1}</td>
+                                  <td className="p-2.5">
+                                    <div className="font-semibold text-slate-800">{it.name}</div>
+                                    <div className="text-[10px] font-mono text-slate-400">{it.sku}</div>
+                                  </td>
+                                  <td className="p-2.5 text-slate-600">{it.uom || "NOS"}</td>
+                                  <td className="p-2.5 text-right font-bold text-slate-900">{it.qty}</td>
+                                  <td className="p-2.5 text-right text-slate-700">{formatINR(rate)}</td>
+                                  <td className="p-2.5 text-right font-bold text-slate-900">{formatINR(val)}</td>
+                                  <td className="p-2.5 text-slate-500">{it.notes || "—"}</td>
+                                </tr>
+                              );
+                            })
                           ) : (
                             <tr>
-                              <td colSpan="5" className="p-4 text-center text-slate-400">No items added</td>
+                              <td colSpan="7" className="p-4 text-center text-slate-400">No items added</td>
                             </tr>
                           )}
                         </tbody>
                       </table>
+                    </div>
+                    <div className="mt-3 flex justify-end">
+                      <div className="px-4 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-800 flex items-center gap-4">
+                        <span>Total Estimated Value</span>
+                        <span className="text-sm font-black">
+                          {formatINR(
+                            viewItem.totalValue ??
+                              (viewItem.items || []).reduce(
+                                (s, it) => s + Number(it.value ?? (Number(it.qty) || 0) * Number(it.rate ?? 0)),
+                                0
+                              )
+                          )}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2432,11 +2698,11 @@ export default function InventoryProcurement() {
             </div>
 
             {/* View Modal Footer */}
-            <div className="flex items-center justify-end gap-2 pt-4 mt-4 border-t border-slate-100">
+            <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
               >
                 Close
               </button>
@@ -2446,10 +2712,10 @@ export default function InventoryProcurement() {
                   setViewModalOpen(false);
                   handleEdit(viewItem);
                 }}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
               >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span>Edit Record</span>
+                <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                <span>Edit</span>
               </button>
             </div>
           </div>

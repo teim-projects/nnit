@@ -35,7 +35,19 @@ export default function TechnicianDashboard() {
   const [loading, setLoading] = useState(true);
   const [activeTaskModal, setActiveTaskModal] = useState(null);
   const [resolutionNotes, setResolutionNotes] = useState("");
+  const [beforePhoto, setBeforePhoto] = useState("");
+  const [afterPhoto, setAfterPhoto] = useState("");
+  const [signatureData, setSignatureData] = useState("");
+  const [customerApproved, setCustomerApproved] = useState(false);
   const [updating, setUpdating] = useState(false);
+
+  const resetVerificationForm = () => {
+    setResolutionNotes("");
+    setBeforePhoto("");
+    setAfterPhoto("");
+    setSignatureData("");
+    setCustomerApproved(false);
+  };
 
   const fetchDashboardData = async () => {
     setLoading(true);

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import models
 from django.utils import timezone
 
@@ -85,6 +86,7 @@ class InventoryProduct(models.Model):
     gst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=18.00)
     min_stock_level = models.DecimalField(max_digits=10, decimal_places=2, default=5.00)
     reorder_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=10.00)
+    hsn_code = models.CharField(max_length=50, blank=True, default='')
     barcode = models.CharField(max_length=100, blank=True, default='')
     description = models.TextField(blank=True, default='')
     is_active = models.BooleanField(default=True)
@@ -111,7 +113,9 @@ class WarehouseStock(models.Model):
         unique_together = ('product', 'warehouse')
 
     def save(self, *args, **kwargs):
-        self.available_quantity = max(0, float(self.on_hand_quantity) - float(self.allocated_quantity))
+        self.allocated_quantity = Decimal('0.00')
+        self.approved_quantity = self.on_hand_quantity
+        self.available_quantity = max(Decimal('0.00'), Decimal(str(self.on_hand_quantity)))
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -122,6 +126,7 @@ class Vendor(models.Model):
     name = models.CharField(max_length=200)
     code = models.CharField(max_length=50, unique=True)
     gstin = models.CharField(max_length=20, blank=True, default='')
+    pan = models.CharField(max_length=20, blank=True, default='')
     contact_person = models.CharField(max_length=100, blank=True, default='')
     email = models.EmailField(blank=True, default='')
     phone = models.CharField(max_length=30, blank=True, default='')
@@ -129,6 +134,7 @@ class Vendor(models.Model):
     city = models.CharField(max_length=100, blank=True, default='')
     state = models.CharField(max_length=100, blank=True, default='Maharashtra')
     payment_terms = models.CharField(max_length=100, blank=True, default='Net 30 Days')
+    credit_days = models.PositiveIntegerField(default=30)
     rating = models.DecimalField(max_digits=3, decimal_places=1, default=4.5)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -241,6 +247,7 @@ class MaterialRequisition(models.Model):
     required_date = models.DateField(null=True, blank=True)
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='medium')
     status = models.CharField(max_length=30, choices=STATUS_CHOICES, default='pending')
+    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     purpose = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -253,6 +260,8 @@ class MaterialRequisitionItem(models.Model):
     product = models.ForeignKey(InventoryProduct, on_delete=models.PROTECT)
     uom = models.CharField(max_length=30, blank=True, default='NOS')
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     notes = models.CharField(max_length=255, blank=True, default='')
 
 
@@ -261,21 +270,31 @@ class MaterialTransferNote(models.Model):
     date = models.DateField(default=timezone.localdate)
     source_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='transfers_out', null=True, blank=True)
     destination_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='transfers_in', null=True, blank=True)
+    issued_to = models.CharField(max_length=200, blank=True, default='')
+    department = models.CharField(max_length=150, blank=True, default='')
+    project = models.CharField(max_length=150, blank=True, default='')
+    site = models.CharField(max_length=150, blank=True, default='')
+    reference_doc = models.CharField(max_length=150, blank=True, default='')
     purpose = models.CharField(max_length=200, blank=True, default='')
     approved_by = models.CharField(max_length=100, blank=True, default='')
     transfer_type = models.CharField(max_length=30, default='mtn')
+    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
+    stock_posted = models.BooleanField(default=False)
     status = models.CharField(max_length=30, default='in_transit')
     notes = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"{self.mtn_number} ({self.source_warehouse} -> {self.destination_warehouse})"
+        return f"{self.mtn_number} ({self.source_warehouse} -> {self.destination_warehouse or self.issued_to})"
 
 
 class MaterialTransferNoteItem(models.Model):
     mtn = models.ForeignKey(MaterialTransferNote, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(InventoryProduct, on_delete=models.PROTECT)
+    uom = models.CharField(max_length=30, blank=True, default='NOS')
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
 
 
 class DeliveryChallan(models.Model):
@@ -286,6 +305,7 @@ class DeliveryChallan(models.Model):
     dispatch_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, null=True, blank=True)
     vehicle_number = models.CharField(max_length=50, blank=True, default='')
     transporter = models.CharField(max_length=100, blank=True, default='')
+    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     stock_posted = models.BooleanField(default=False)
     status = models.CharField(max_length=30, default='dispatched')
     notes = models.TextField(blank=True, default='')
@@ -298,7 +318,10 @@ class DeliveryChallan(models.Model):
 class DeliveryChallanItem(models.Model):
     dc = models.ForeignKey(DeliveryChallan, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(InventoryProduct, on_delete=models.PROTECT)
+    uom = models.CharField(max_length=30, blank=True, default='NOS')
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
 
 
 class MaterialReturn(models.Model):
@@ -307,6 +330,7 @@ class MaterialReturn(models.Model):
     source_description = models.CharField(max_length=200)  # e.g., Site Name or Project
     receiving_warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, null=True, blank=True)
     reason = models.CharField(max_length=200)
+    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     stock_posted = models.BooleanField(default=False)
     status = models.CharField(max_length=30, default='received')
     notes = models.TextField(blank=True, default='')
@@ -319,7 +343,10 @@ class MaterialReturn(models.Model):
 class MaterialReturnItem(models.Model):
     material_return = models.ForeignKey(MaterialReturn, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(InventoryProduct, on_delete=models.PROTECT)
+    uom = models.CharField(max_length=30, blank=True, default='NOS')
     quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
 
 
 class StockAdjustment(models.Model):
@@ -337,6 +364,7 @@ class StockAdjustment(models.Model):
     adjustment_type = models.CharField(max_length=50, default='audit')
     reason = models.TextField(blank=True, default='')
     adjusted_by = models.CharField(max_length=100, blank=True, default='')
+    total_value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     stock_posted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -347,9 +375,12 @@ class StockAdjustment(models.Model):
 class StockAdjustmentItem(models.Model):
     adjustment = models.ForeignKey(StockAdjustment, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(InventoryProduct, on_delete=models.PROTECT)
+    uom = models.CharField(max_length=30, blank=True, default='NOS')
     system_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     physical_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     difference_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    value = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
     reason = models.CharField(max_length=255, blank=True, default='')
 
 

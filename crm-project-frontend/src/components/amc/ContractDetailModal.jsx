@@ -27,8 +27,6 @@ export default function ContractDetailModal({
   token,
   onRefresh
 }) {
-  if (!contract) return null;
-
   // Local state for instant 0ms UI update
   const [currentContract, setCurrentContract] = useState(contract);
 
@@ -45,6 +43,8 @@ export default function ContractDetailModal({
   const [editTechId, setEditTechId] = useState("");
   const [editRemarks, setEditRemarks] = useState("");
   const [savingEditVisit, setSavingEditVisit] = useState(false);
+
+  if (!contract) return null;
 
   // Date Formatter: Day Month Year (e.g. 24 Nov 2026)
   const formatDMY = (dateStr) => {
@@ -66,7 +66,7 @@ export default function ContractDetailModal({
         const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         return `${day} ${months[d.getMonth()]} ${d.getFullYear()}`;
       }
-    } catch (e) {
+    } catch {
       // fallback
     }
     return dateStr;

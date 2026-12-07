@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { registerWebMcpTool } from "../utils/webmcp";
 
 function NNITLogo() {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-      <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true" focusable="false">
         <rect width="40" height="40" rx="10" fill="#E87722" />
         <text x="8" y="29" fontFamily="Arial Black" fontWeight="900" fontSize="22" fill="white">P</text>
       </svg>
       <div>
-        <div style={{ fontFamily: "'Arial Black', Arial", fontWeight: 900, fontSize: "15px", color: "#E87722", letterSpacing: "1px", lineHeight: 1 }}>NNIT</div>
-        <div style={{ fontFamily: "Arial", fontWeight: 700, fontSize: "8px", color: "rgba(255,255,255,0.75)", letterSpacing: "0.5px", lineHeight: 1.3 }}>CAR PARKING SYSTEMS PVT. LTD.</div>
+        <div style={{ fontFamily: "'Arial Black', Arial", fontWeight: 900, fontSize: "15px", color: "#ff8a50", letterSpacing: "1px", lineHeight: 1 }}>NNIT</div>
+        <div style={{ fontFamily: "Arial", fontWeight: 700, fontSize: "9px", color: "rgba(255,255,255,0.88)", letterSpacing: "0.5px", lineHeight: 1.3 }}>CAR PARKING SYSTEMS PVT. LTD.</div>
       </div>
     </div>
   );
@@ -18,7 +19,7 @@ function NNITLogo() {
 
 function ParkingBg() {
   return (
-    <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.07 }} xmlns="http://www.w3.org/2000/svg">
+    <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.07 }} xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
       {[0,1,2,3,4,5].map(row =>
         [0,1,2,3,4].map(col => (
           <g key={`${row}-${col}`} transform={`translate(${col * 90 + 20},${row * 110 + 20})`}>
@@ -38,11 +39,6 @@ function ParkingBg() {
 export default function Register() {
   const navigate = useNavigate();
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
-  console.log("Register BASE_API =", BASE_API);
-
-  if (!BASE_API) {
-    console.error("Register: VITE_BASE_API_URL is not defined!");
-  }
 
   const [form, setForm] = useState({ email: "", mobile_no: "", password1: "", password2: "" });
   const [error, setError] = useState("");
@@ -51,31 +47,63 @@ export default function Register() {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (form.password1 !== form.password2) { setError("Passwords do not match."); return; }
+  const executeRegister = useCallback(async (payload) => {
+    if (payload.password1 !== payload.password2) { setError("Passwords do not match."); return { ok: false, error: "Passwords do not match." }; }
     setLoading(true);
     setError("");
     try {
       const res = await fetch(`${BASE_API}/auth/dj-rest-auth/registration/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         const msg = Object.values(data).flat()[0];
-        setError(typeof msg === "string" ? msg : JSON.stringify(msg));
-        return;
+        const errText = typeof msg === "string" ? msg : JSON.stringify(msg);
+        setError(errText);
+        return { ok: false, error: errText };
       }
       setSuccess(true);
       setTimeout(() => navigate("/login"), 2000);
+      return { ok: true };
     } catch {
-      setError("Could not connect to server.");
+      const errText = "Could not connect to server.";
+      setError(errText);
+      return { ok: false, error: errText };
     } finally {
       setLoading(false);
     }
+  }, [BASE_API, navigate]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    executeRegister(form);
   };
+
+  useEffect(() => {
+    return registerWebMcpTool({
+      name: "nnit_register_account",
+      description: "Register a new user account in NNIT Car Parking CRM.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          email: { type: "string", description: "User email address." },
+          mobile_no: { type: "string", description: "Mobile phone number." },
+          password1: { type: "string", description: "Account password (minimum 8 characters)." },
+          password2: { type: "string", description: "Password confirmation." },
+        },
+        required: ["email", "mobile_no", "password1", "password2"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false },
+      execute: async (params) => {
+        setForm(params);
+        const result = await executeRegister(params);
+        return JSON.stringify(result);
+      },
+    });
+  }, [executeRegister]);
 
   const inputStyle = {
     width: "100%",
@@ -92,20 +120,19 @@ export default function Register() {
     display: "block",
     fontSize: "11px",
     fontWeight: 700,
-    color: "#6b7280",
+    color: "#374151",
     letterSpacing: "0.8px",
     textTransform: "uppercase",
     marginBottom: "8px",
   };
 
   const iconWrap = (icon) => (
-    <span style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", color: "#9ca3af" }}>{icon}</span>
+    <span style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", color: "#6b7280", pointerEvents: "none" }}>{icon}</span>
   );
 
-  const userIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>;
-  const mailIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>;
-  const lockIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>;
-  const phoneIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>;
+  const mailIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>;
+  const lockIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>;
+  const phoneIcon = <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>;
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", fontFamily: "Inter, Arial, sans-serif" }}>
@@ -178,18 +205,23 @@ export default function Register() {
             ) : (
               <>
                 <div style={{ marginBottom: "28px" }}>
-                  <h2 style={{ fontSize: "24px", fontWeight: 900, color: "#111827", margin: "0 0 6px" }}>Create account ✨</h2>
-                  <p style={{ fontSize: "13px", color: "#9ca3af", margin: 0 }}>Register for NNIT CRM access</p>
+                  <h2 style={{ fontSize: "24px", fontWeight: 900, color: "#111827", margin: "0 0 6px" }}>Create account</h2>
+                  <p style={{ fontSize: "13px", color: "#4b5563", margin: 0 }}>Register for NNIT CRM access</p>
                 </div>
 
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                <form
+                  onSubmit={handleSubmit}
+                  style={{ display: "flex", flexDirection: "column", gap: "16px" }}
+                  toolname="nnit_register_account"
+                  tooldescription="Register a new account for NNIT Car Parking CRM."
+                >
 
                   {/* Email */}
                   <div>
-                    <label style={labelStyle}>Email Address</label>
+                    <label htmlFor="register-email" style={labelStyle}>Email Address</label>
                     <div style={{ position: "relative" }}>
                       {iconWrap(mailIcon)}
-                      <input type="email" name="email" value={form.email} onChange={handleChange} placeholder="you@example.com" required style={inputStyle}
+                      <input id="register-email" type="email" name="email" autoComplete="email" value={form.email} onChange={handleChange} placeholder="you@example.com" required style={inputStyle}
                         onFocus={e => { e.target.style.borderColor = "#E87722"; e.target.style.boxShadow = "0 0 0 3px rgba(232,119,34,0.12)"; }}
                         onBlur={e => { e.target.style.borderColor = "#e5e7eb"; e.target.style.boxShadow = "none"; }} />
                     </div>
@@ -197,10 +229,10 @@ export default function Register() {
 
                   {/* Mobile */}
                   <div>
-                    <label style={labelStyle}>Mobile Number</label>
+                    <label htmlFor="register-mobile" style={labelStyle}>Mobile Number</label>
                     <div style={{ position: "relative" }}>
                       {iconWrap(phoneIcon)}
-                      <input type="text" name="mobile_no" value={form.mobile_no} onChange={handleChange} placeholder="9876543210" required style={inputStyle}
+                      <input id="register-mobile" type="tel" name="mobile_no" autoComplete="tel" value={form.mobile_no} onChange={handleChange} placeholder="9876543210" required style={inputStyle}
                         onFocus={e => { e.target.style.borderColor = "#E87722"; e.target.style.boxShadow = "0 0 0 3px rgba(232,119,34,0.12)"; }}
                         onBlur={e => { e.target.style.borderColor = "#e5e7eb"; e.target.style.boxShadow = "none"; }} />
                     </div>
@@ -209,19 +241,19 @@ export default function Register() {
                   {/* Passwords */}
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                     <div>
-                      <label style={labelStyle}>Password</label>
+                      <label htmlFor="register-password1" style={labelStyle}>Password</label>
                       <div style={{ position: "relative" }}>
                         {iconWrap(lockIcon)}
-                        <input type="password" name="password1" value={form.password1} onChange={handleChange} placeholder="Min 8 chars" required style={inputStyle}
+                        <input id="register-password1" type="password" name="password1" autoComplete="new-password" value={form.password1} onChange={handleChange} placeholder="Min 8 chars" required style={inputStyle}
                           onFocus={e => { e.target.style.borderColor = "#E87722"; e.target.style.boxShadow = "0 0 0 3px rgba(232,119,34,0.12)"; }}
                           onBlur={e => { e.target.style.borderColor = "#e5e7eb"; e.target.style.boxShadow = "none"; }} />
                       </div>
                     </div>
                     <div>
-                      <label style={labelStyle}>Confirm</label>
+                      <label htmlFor="register-password2" style={labelStyle}>Confirm</label>
                       <div style={{ position: "relative" }}>
                         {iconWrap(lockIcon)}
-                        <input type="password" name="password2" value={form.password2} onChange={handleChange} placeholder="Repeat" required style={inputStyle}
+                        <input id="register-password2" type="password" name="password2" autoComplete="new-password" value={form.password2} onChange={handleChange} placeholder="Repeat" required style={inputStyle}
                           onFocus={e => { e.target.style.borderColor = "#E87722"; e.target.style.boxShadow = "0 0 0 3px rgba(232,119,34,0.12)"; }}
                           onBlur={e => { e.target.style.borderColor = "#e5e7eb"; e.target.style.boxShadow = "none"; }} />
                       </div>
@@ -229,8 +261,8 @@ export default function Register() {
                   </div>
 
                   {error && (
-                    <div style={{ background: "#fff4ee", border: "1px solid #ffd0b0", color: "#c0440a", borderRadius: "10px", padding: "10px 14px", fontSize: "13px", display: "flex", alignItems: "center", gap: "8px" }}>
-                      <svg width="14" height="14" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+                    <div role="alert" style={{ background: "#fff4ee", border: "1px solid #ffd0b0", color: "#c0440a", borderRadius: "10px", padding: "10px 14px", fontSize: "13px", display: "flex", alignItems: "center", gap: "8px" }}>
+                      <svg width="14" height="14" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
                       {error}
                     </div>
                   )}
@@ -240,12 +272,12 @@ export default function Register() {
                     padding: "14px",
                     borderRadius: "12px",
                     border: "none",
-                    background: loading ? "#d1d5db" : "linear-gradient(135deg, #E87722 0%, #c45e0f 100%)",
+                    background: loading ? "#9ca3af" : "linear-gradient(135deg, #c9440a 0%, #a93807 100%)",
                     color: "white",
                     fontWeight: 800,
                     fontSize: "15px",
                     cursor: loading ? "not-allowed" : "pointer",
-                    boxShadow: loading ? "none" : "0 6px 20px rgba(232,119,34,0.38)",
+                    boxShadow: loading ? "none" : "0 6px 20px rgba(201,68,10,0.38)",
                     letterSpacing: "0.3px",
                     marginTop: "4px",
                   }}>
@@ -253,9 +285,9 @@ export default function Register() {
                   </button>
                 </form>
 
-                <p style={{ textAlign: "center", fontSize: "13px", color: "#9ca3af", marginTop: "24px" }}>
+                <p style={{ textAlign: "center", fontSize: "13px", color: "#4b5563", marginTop: "24px" }}>
                   Already have an account?{" "}
-                  <Link to="/login" style={{ color: "#E87722", fontWeight: 700, textDecoration: "none" }}>Sign in</Link>
+                  <Link to="/login" style={{ color: "#b83d08", fontWeight: 700, textDecoration: "none" }}>Sign in</Link>
                 </p>
               </>
             )}

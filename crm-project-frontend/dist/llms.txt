@@ -1,0 +1,17 @@
+# NNIT Car Parking Systems CRM
+
+> NNIT Car Parking Systems Pvt. Ltd. provides a unified CRM and Inventory ERP web application for automated multi-level car parking projects, leads, quotations, invoices, AMC contracts, technician services, and CAD design workflows.
+
+## Key Pages
+
+- [Sign In](https://chronolms.com/login): Access the NNIT Smart Automated Parking CRM and Inventory ERP dashboard.
+- [Create Account](https://chronolms.com/register): Register a new staff or operator account for NNIT Car Parking CRM.
+- [Forgot Password](https://chronolms.com/forgot-password): Request a password reset for an existing NNIT CRM account.
+
+## Core Modules
+
+- [Dashboard](https://chronolms.com/dashboard): Executive overview of leads, quotations, revenue, and parking operations.
+- [Leads Management](https://chronolms.com/leads): Track enquiries, follow-ups, and CAD design assignments.
+- [Quotations](https://chronolms.com/quotation): Create and manage multi-level car parking proposals and terms.
+- [AMC & Services](https://chronolms.com/amc): Annual maintenance contracts, service schedules, and technician work lists.
+- [Inventory ERP](https://chronolms.com/inventory/dashboard): Warehouse stock, BOMs, purchase orders, GRNs, and material movement.

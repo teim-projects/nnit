@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Base from "../components/Base";
 import TableView from "../components/TableView";
 import LeadDetails from "../components/lead/LeadDetails";
@@ -81,7 +81,9 @@ export default function DesignerLeads() {
             existingReqs = Array.from(map.values());
             localStorage.setItem("nnit_design_requests", JSON.stringify(existingReqs));
           }
-        } catch {}
+        } catch (parseErr) {
+          console.warn("Could not parse nnit_design_requests", parseErr);
+        }
       }
 
       const activeSentReqs = existingReqs.filter(r => 
@@ -362,7 +364,7 @@ export default function DesignerLeads() {
         <button
           onClick={(e) => {
             e.stopPropagation();
-            setSelectedLead(row);
+            setLeadDetailsId(row.leadId || row.id);
             setShowLeadDetails(true);
           }}
           className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors"
