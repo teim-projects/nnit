@@ -1,5 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import {
+  ACESFilmicToneMapping,
+  AdditiveBlending,
+  BoxGeometry,
+  CanvasTexture,
+  CapsuleGeometry,
+  Clock,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  ExtrudeGeometry,
+  Fog,
+  Group,
+  HemisphereLight,
+  IcosahedronGeometry,
+  MathUtils,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
+  SRGBColorSpace,
+  Scene,
+  Shape,
+  ShapeGeometry,
+  SphereGeometry,
+  WebGLRenderer,
+} from "three";
 
 const IconScan = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -11,12 +39,12 @@ const IconScan = () => (
   </svg>
 );
 
-function makeCanvasLabel(text, fg, bg, w = 640, h = 180) {
+function makeCanvasLabel(text, fg, bg, w = 512, h = 144) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d");
-  if (!ctx) return new THREE.CanvasTexture(c);
+  if (!ctx) return new CanvasTexture(c);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = fg;
@@ -24,43 +52,44 @@ function makeCanvasLabel(text, fg, bg, w = 640, h = 180) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, w / 2, h / 2 + 3);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 2;
   return tex;
 }
 
-function createCar(color) {
-  const car = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({
+function createCar(color, contactShadowMat) {
+  const car = new Group();
+  const paint = new MeshStandardMaterial({
     color,
-    roughness: 0.22,
-    metalness: 0.18,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.2,
+    roughness: 0.25,
+    metalness: 0.22,
   });
-  const glass = new THREE.MeshPhysicalMaterial({
+  const glass = new MeshStandardMaterial({
     color: 0x0f2a4a,
-    roughness: 0.08,
-    metalness: 0.2,
+    roughness: 0.12,
+    metalness: 0.25,
     transparent: true,
     opacity: 0.92,
   });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x121918, roughness: 0.88 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5d8, roughness: 0.28, metalness: 0.75 });
-  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff3d5, emissive: 0xffc870, emissiveIntensity: 1.8 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff594d, emissive: 0xff2a1a, emissiveIntensity: 1.2 });
-  const bumperMat = new THREE.MeshStandardMaterial({ color: 0x18211f, roughness: 0.55, metalness: 0.12 });
+  const tireMat = new MeshStandardMaterial({ color: 0x121918, roughness: 0.88 });
+  const rimMat = new MeshStandardMaterial({ color: 0xcbd5d8, roughness: 0.28, metalness: 0.75 });
+  const headlightMat = new MeshStandardMaterial({ color: 0xfff3d5, emissive: 0xffc870, emissiveIntensity: 1.8 });
+  const tailMat = new MeshStandardMaterial({ color: 0xff594d, emissive: 0xff2a1a, emissiveIntensity: 1.2 });
+  const bumperMat = new MeshStandardMaterial({ color: 0x18211f, roughness: 0.55, metalness: 0.12 });
 
-  const chassis = new THREE.Mesh(new THREE.CapsuleGeometry(0.44, 1.1, 6, 18), paint);
+  const shadow = new Mesh(new PlaneGeometry(1.15, 2.0), contactShadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  car.add(shadow);
+
+  const chassis = new Mesh(new CapsuleGeometry(0.44, 1.1, 4, 12), paint);
   chassis.rotation.x = Math.PI / 2;
   chassis.scale.set(1.08, 1, 0.72);
   chassis.position.y = 0.43;
-  chassis.castShadow = true;
-  chassis.receiveShadow = true;
   car.add(chassis);
 
-  const cabinShape = new THREE.Shape();
+  const cabinShape = new Shape();
   cabinShape.moveTo(-0.68, 0);
   cabinShape.lineTo(-0.38, 0.39);
   cabinShape.quadraticCurveTo(-0.29, 0.48, -0.12, 0.49);
@@ -68,42 +97,40 @@ function createCar(color) {
   cabinShape.quadraticCurveTo(0.49, 0.47, 0.62, 0.12);
   cabinShape.lineTo(0.68, 0);
   cabinShape.closePath();
-  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, {
+  const cabinGeo = new ExtrudeGeometry(cabinShape, {
     depth: 0.73,
     bevelEnabled: true,
     bevelSize: 0.035,
     bevelThickness: 0.035,
-    bevelSegments: 3,
+    bevelSegments: 2,
   });
   cabinGeo.center();
   cabinGeo.rotateY(Math.PI / 2);
-  const cabin = new THREE.Mesh(cabinGeo, glass);
+  const cabin = new Mesh(cabinGeo, glass);
   cabin.position.set(0, 0.77, -0.04);
-  cabin.castShadow = true;
   car.add(cabin);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(0.73, 0.055, 0.5), paint);
+  const roof = new Mesh(new BoxGeometry(0.73, 0.055, 0.5), paint);
   roof.position.set(0, 1.01, -0.08);
-  roof.castShadow = true;
   car.add(roof);
 
   [-0.87, 0.87].forEach((z) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.055), bumperMat);
+    const b = new Mesh(new BoxGeometry(0.7, 0.08, 0.055), bumperMat);
     b.position.set(0, 0.3, z);
     car.add(b);
   });
 
   [-0.29, 0.29].forEach((x) => {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.035), headlightMat);
+    const h = new Mesh(new BoxGeometry(0.2, 0.09, 0.035), headlightMat);
     h.position.set(x, 0.49, 0.9);
     car.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.035), tailMat);
+    const t = new Mesh(new BoxGeometry(0.2, 0.09, 0.035), tailMat);
     t.position.set(x, 0.49, -0.9);
     car.add(t);
   });
 
-  const wheelGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 22);
-  const rimGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.126, 18);
+  const wheelGeo = new CylinderGeometry(0.2, 0.2, 0.12, 16);
+  const rimGeo = new CylinderGeometry(0.095, 0.095, 0.126, 12);
   const wheels = [];
   [
     [-0.48, 0.28, -0.56],
@@ -111,12 +138,11 @@ function createCar(color) {
     [-0.48, 0.28, 0.56],
     [0.48, 0.28, 0.56],
   ].forEach(([x, y, z]) => {
-    const wg = new THREE.Group();
-    const tire = new THREE.Mesh(wheelGeo, tireMat);
-    const rim = new THREE.Mesh(rimGeo, rimMat);
+    const wg = new Group();
+    const tire = new Mesh(wheelGeo, tireMat);
+    const rim = new Mesh(rimGeo, rimMat);
     tire.rotation.z = Math.PI / 2;
     rim.rotation.z = Math.PI / 2;
-    tire.castShadow = true;
     wg.add(tire, rim);
     wg.position.set(x, y, z);
     car.add(wg);
@@ -129,20 +155,29 @@ function createCar(color) {
 }
 
 function addTree(parent, x, z, scale = 1) {
-  const tree = new THREE.Group();
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8b6646, roughness: 1 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3d7059, roughness: 0.82 });
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.62, 8), trunkMat);
+  const tree = new Group();
+  const trunkMat = new MeshStandardMaterial({ color: 0x8b6646, roughness: 1 });
+  const leafMat = new MeshStandardMaterial({ color: 0x3d7059, roughness: 0.82 });
+  const trunk = new Mesh(new CylinderGeometry(0.08, 0.12, 0.62, 8), trunkMat);
   trunk.position.y = 0.31;
-  trunk.castShadow = true;
-  const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.43, 1), leafMat);
+  const crown = new Mesh(new IcosahedronGeometry(0.43, 1), leafMat);
   crown.scale.set(1, 1.25, 1);
   crown.position.y = 0.93;
-  crown.castShadow = true;
   tree.add(trunk, crown);
   tree.position.set(x, 0.15, z);
   tree.scale.setScalar(scale);
   parent.add(tree);
+}
+
+function isSoftwareRenderer(gl) {
+  try {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    if (!ext) return false;
+    const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "");
+    return /swiftshader|llvmpipe|software|basic render driver/i.test(renderer);
+  } catch {
+    return false;
+  }
 }
 
 export default function ParkingModel() {
@@ -158,87 +193,70 @@ export default function ParkingModel() {
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+      renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
     } catch {
       setWebglUnavailable(true);
       setReady(true);
       return;
     }
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x0a2239, 16, 31);
+    const softwareWebGL = isSoftwareRenderer(renderer.getContext());
 
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+    const scene = new Scene();
+    scene.fog = new Fog(0x0a2239, 16, 31);
+
+    const camera = new PerspectiveCamera(34, 1, 0.1, 100);
     camera.position.set(10.8, 8.9, 12.2);
     camera.lookAt(0, 0.1, 1.1);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(softwareWebGL ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setClearColor(0x071a2e, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = SRGBColorSpace;
+    renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = false;
     renderer.domElement.setAttribute("aria-hidden", "true");
     mount.appendChild(renderer.domElement);
 
-    const world = new THREE.Group();
+    const world = new Group();
     world.position.y = -0.55;
     scene.add(world);
 
-    scene.add(new THREE.HemisphereLight(0xe2f1ff, 0x0f2a42, 2.6));
-    const sun = new THREE.DirectionalLight(0xfff3e0, 5.2);
+    scene.add(new HemisphereLight(0xe2f1ff, 0x0f2a42, 2.6));
+    const sun = new DirectionalLight(0xfff3e0, 4.6);
     sun.position.set(7, 13, 9);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -12;
-    sun.shadow.camera.right = 12;
-    sun.shadow.camera.top = 12;
-    sun.shadow.camera.bottom = -12;
-    sun.shadow.bias = -0.0007;
     scene.add(sun);
-    const rimLight = new THREE.PointLight(0xf26522, 22, 18, 2);
+    const rimLight = new PointLight(0xf26522, 20, 18, 2);
     rimLight.position.set(-6, 5, 5);
     scene.add(rimLight);
 
-    const concrete = new THREE.MeshStandardMaterial({ color: 0xdcdfdc, roughness: 0.9 });
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.75 });
-    const asphalt = new THREE.MeshStandardMaterial({ color: 0x222b35, roughness: 0.91 });
-    const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, emissive: 0x444444, emissiveIntensity: 0.08 });
-    const orange = new THREE.MeshStandardMaterial({ color: 0xF26522, roughness: 0.36, metalness: 0.05 });
-    const navy = new THREE.MeshStandardMaterial({ color: 0x0F4C81, roughness: 0.55 });
-    const charcoal = new THREE.MeshStandardMaterial({ color: 0x161e27, roughness: 0.58 });
-    const planterMat = new THREE.MeshStandardMaterial({ color: 0xb9c0c7, roughness: 0.88 });
+    const concrete = new MeshStandardMaterial({ color: 0xdcdfdc, roughness: 0.9 });
+    const curbMat = new MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.75 });
+    const asphalt = new MeshStandardMaterial({ color: 0x222b35, roughness: 0.91 });
+    const lineMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, emissive: 0x444444, emissiveIntensity: 0.08 });
+    const orange = new MeshStandardMaterial({ color: 0xF26522, roughness: 0.36, metalness: 0.05 });
+    const navy = new MeshStandardMaterial({ color: 0x0F4C81, roughness: 0.55 });
+    const charcoal = new MeshStandardMaterial({ color: 0x161e27, roughness: 0.58 });
+    const planterMat = new MeshStandardMaterial({ color: 0xb9c0c7, roughness: 0.88 });
+    const contactShadowMat = new MeshBasicMaterial({ color: 0x050b12, transparent: true, opacity: 0.34, depthWrite: false });
 
-    const shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 30), new THREE.ShadowMaterial({ color: 0x020d18, opacity: 0.32 }));
-    shadowFloor.rotation.x = -Math.PI / 2;
-    shadowFloor.position.y = -0.17;
-    shadowFloor.receiveShadow = true;
-    world.add(shadowFloor);
-
-    const base = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.34, 8.8), concrete);
-    base.castShadow = true;
-    base.receiveShadow = true;
+    const base = new Mesh(new BoxGeometry(11.8, 0.34, 8.8), concrete);
     world.add(base);
 
-    const lot = new THREE.Mesh(new THREE.BoxGeometry(10.9, 0.08, 7.85), asphalt);
+    const lot = new Mesh(new BoxGeometry(10.9, 0.08, 7.85), asphalt);
     lot.position.y = 0.2;
-    lot.receiveShadow = true;
     world.add(lot);
 
-    const entryBase = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.32, 6.8), concrete);
+    const entryBase = new Mesh(new BoxGeometry(3.35, 0.32, 6.8), concrete);
     entryBase.position.set(2.77, 0, 7.25);
-    entryBase.receiveShadow = true;
     world.add(entryBase);
-    const entryRoad = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.08, 6.8), asphalt);
+    const entryRoad = new Mesh(new BoxGeometry(2.78, 0.08, 6.8), asphalt);
     entryRoad.position.set(2.77, 0.2, 7.25);
-    entryRoad.receiveShadow = true;
     world.add(entryRoad);
 
     const addLine = (x, z, w, d, m = lineMat) => {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(w, 0.018, d), m);
+      const l = new Mesh(new BoxGeometry(w, 0.018, d), m);
       l.position.set(x, 0.252, z);
-      l.receiveShadow = true;
       world.add(l);
       return l;
     };
@@ -250,7 +268,7 @@ export default function ParkingModel() {
       addLine(2.77, z, 0.45, 0.07, lineMat).rotation.y = Math.PI / 4;
     });
 
-    const arrowShape = new THREE.Shape();
+    const arrowShape = new Shape();
     arrowShape.moveTo(0, 0.42);
     arrowShape.lineTo(0.37, 0.03);
     arrowShape.lineTo(0.13, 0.03);
@@ -259,60 +277,57 @@ export default function ParkingModel() {
     arrowShape.lineTo(-0.13, 0.03);
     arrowShape.lineTo(-0.37, 0.03);
     arrowShape.closePath();
-    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape), orange);
+    const arrow = new Mesh(new ShapeGeometry(arrowShape), orange);
     arrow.rotation.x = -Math.PI / 2;
     arrow.rotation.z = Math.PI;
     arrow.position.set(2.77, 0.265, 5.8);
     world.add(arrow);
 
-    const whiteCar = createCar(0xf5f7fa);
+    const whiteCar = createCar(0xf5f7fa, contactShadowMat);
     whiteCar.position.set(-3.82, 0.24, -1.76);
     world.add(whiteCar);
-    const orangeCar = createCar(0xF26522);
+    const orangeCar = createCar(0xF26522, contactShadowMat);
     orangeCar.position.set(-2.08, 0.24, -1.76);
     world.add(orangeCar);
-    const navyCar = createCar(0x0F4C81);
+    const navyCar = createCar(0x0F4C81, contactShadowMat);
     navyCar.position.set(-0.34, 0.24, -1.76);
     world.add(navyCar);
 
-    const building = new THREE.Group();
-    const bBody = new THREE.Mesh(new THREE.BoxGeometry(7.3, 1.65, 0.55), curbMat);
+    const building = new Group();
+    const bBody = new Mesh(new BoxGeometry(7.3, 1.65, 0.55), curbMat);
     bBody.position.y = 0.92;
-    bBody.castShadow = true;
-    bBody.receiveShadow = true;
-    const bBand = new THREE.Mesh(new THREE.BoxGeometry(7.42, 0.22, 0.62), navy);
+    const bBand = new Mesh(new BoxGeometry(7.42, 0.22, 0.62), navy);
     bBand.position.y = 1.71;
-    bBand.castShadow = true;
-    const winMat = new THREE.MeshPhysicalMaterial({
+    const winMat = new MeshStandardMaterial({
       color: 0x0a2239,
-      roughness: 0.1,
-      metalness: 0.15,
+      roughness: 0.14,
+      metalness: 0.2,
       transparent: true,
       opacity: 0.94,
     });
     [-2.55, -1.45, 1.65, 2.75].forEach((x) => {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.68, 0.035), winMat);
+      const w = new Mesh(new BoxGeometry(0.78, 0.68, 0.035), winMat);
       w.position.set(x, 0.95, 0.295);
       building.add(w);
     });
-    const garage = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.18, 0.07), charcoal);
+    const garage = new Mesh(new BoxGeometry(1.95, 1.18, 0.07), charcoal);
     garage.position.set(0.12, 0.72, 0.31);
     building.add(bBody, bBand, garage);
     building.position.set(-1.05, 0.18, -4.1);
     world.add(building);
 
     const brandTex = makeCanvasLabel("NNIT PARKING", "#FFFFFF", "#F26522");
-    const brandSign = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 0.8), new THREE.MeshBasicMaterial({ map: brandTex }));
+    const brandSign = new Mesh(new PlaneGeometry(2.85, 0.8), new MeshBasicMaterial({ map: brandTex }));
     brandSign.position.set(-1.05, 1.25, -3.79);
     world.add(brandSign);
 
-    const signGroup = new THREE.Group();
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 1.45, 12), navy);
+    const signGroup = new Group();
+    const post = new Mesh(new CylinderGeometry(0.065, 0.075, 1.45, 10), navy);
     post.position.y = 0.73;
-    const pTex = makeCanvasLabel("P", "#FFFFFF", "#0F4C81", 320, 320);
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.82, 0.09),
-      [navy, navy, navy, navy, new THREE.MeshBasicMaterial({ map: pTex }), navy]
+    const pTex = makeCanvasLabel("P", "#FFFFFF", "#0F4C81", 256, 256);
+    const board = new Mesh(
+      new BoxGeometry(0.82, 0.82, 0.09),
+      [navy, navy, navy, navy, new MeshBasicMaterial({ map: pTex }), navy]
     );
     board.position.y = 1.58;
     signGroup.add(post, board);
@@ -320,54 +335,50 @@ export default function ParkingModel() {
     signGroup.rotation.y = -0.05;
     world.add(signGroup);
 
-    const scanner = new THREE.Group();
-    const scannerLightMat = new THREE.MeshStandardMaterial({ color: 0xffa375, emissive: 0xF26522, emissiveIntensity: 2.6 });
+    const scanner = new Group();
+    const scannerLightMat = new MeshStandardMaterial({ color: 0xffa375, emissive: 0xF26522, emissiveIntensity: 2.6 });
     [-1.38, 1.38].forEach((x) => {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.05, 0.3), navy);
+      const p = new Mesh(new BoxGeometry(0.18, 2.05, 0.3), navy);
       p.position.set(x, 1.03, 0);
-      p.castShadow = true;
       scanner.add(p);
     });
-    const sTop = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.24, 0.38), navy);
+    const sTop = new Mesh(new BoxGeometry(2.94, 0.24, 0.38), navy);
     sTop.position.y = 2.08;
-    sTop.castShadow = true;
     scanner.add(sTop);
     [-1.38, 1.38].forEach((x) => {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.5, 0.315), scannerLightMat);
+      const strip = new Mesh(new BoxGeometry(0.03, 1.5, 0.315), scannerLightMat);
       strip.position.set(x + (x < 0 ? 0.1 : -0.1), 1.03, 0);
       scanner.add(strip);
     });
-    const scanMat = new THREE.MeshBasicMaterial({
+    const scanMat = new MeshBasicMaterial({
       color: 0xF26522,
       transparent: true,
       opacity: 0.22,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      side: DoubleSide,
+      blending: AdditiveBlending,
       depthWrite: false,
     });
-    const scanPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.45, 1.35), scanMat);
+    const scanPlane = new Mesh(new PlaneGeometry(2.45, 1.35), scanMat);
     scanPlane.rotation.x = -Math.PI / 2;
     scanPlane.position.y = 0.58;
     scanner.add(scanPlane);
     scanner.position.set(2.77, 0.22, 2.25);
     world.add(scanner);
 
-    const gate = new THREE.Group();
-    const gPost = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.25, 0.38), curbMat);
+    const gate = new Group();
+    const gPost = new Mesh(new BoxGeometry(0.32, 1.25, 0.38), curbMat);
     gPost.position.y = 0.63;
-    gPost.castShadow = true;
     gate.add(gPost);
-    const gLens = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 12), scannerLightMat);
+    const gLens = new Mesh(new SphereGeometry(0.075, 12, 10), scannerLightMat);
     gLens.position.set(0, 1.08, 0.2);
     gate.add(gLens);
-    const gatePivot = new THREE.Group();
+    const gatePivot = new Group();
     gatePivot.position.set(0.04, 1.02, 0);
-    const gArm = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.11, 0.12), curbMat);
+    const gArm = new Mesh(new BoxGeometry(2.55, 0.11, 0.12), curbMat);
     gArm.position.x = 1.27;
-    gArm.castShadow = true;
     gatePivot.add(gArm);
     [0.48, 1.12, 1.76, 2.38].forEach((x) => {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.116, 0.126), orange);
+      const s = new Mesh(new BoxGeometry(0.22, 0.116, 0.126), orange);
       s.position.x = x;
       gatePivot.add(s);
     });
@@ -375,17 +386,16 @@ export default function ParkingModel() {
     gate.position.set(1.36, 0.22, 3.75);
     world.add(gate);
 
-    const kiosk = new THREE.Group();
-    const kBod = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.18, 0.46), navy);
+    const kiosk = new Group();
+    const kBod = new Mesh(new BoxGeometry(0.52, 1.18, 0.46), navy);
     kBod.position.y = 0.59;
-    kBod.castShadow = true;
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.28), new THREE.MeshBasicMaterial({ color: 0xF26522 }));
+    const scr = new Mesh(new PlaneGeometry(0.31, 0.28), new MeshBasicMaterial({ color: 0xF26522 }));
     scr.position.set(0, 0.79, 0.236);
     kiosk.add(kBod, scr);
     kiosk.position.set(4.22, 0.22, 3.42);
     world.add(kiosk);
 
-    const movingCar = createCar(0xF26522);
+    const movingCar = createCar(0xF26522, contactShadowMat);
     movingCar.rotation.y = Math.PI;
     movingCar.position.set(2.77, 0.24, 8.55);
     world.add(movingCar);
@@ -396,69 +406,46 @@ export default function ParkingModel() {
       [5.15, -2.8, 0.9],
       [5.18, 2.15, 0.72],
     ].forEach(([x, z, s]) => {
-      const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.3, 12), planterMat);
+      const pl = new Mesh(new CylinderGeometry(0.34, 0.4, 0.3, 10), planterMat);
       pl.position.set(x, 0.31, z);
-      pl.castShadow = true;
       world.add(pl);
       addTree(world, x, z, s);
     });
 
-    const bollardGeo = new THREE.CylinderGeometry(0.055, 0.065, 0.46, 12);
+    const bollardGeo = new CylinderGeometry(0.055, 0.065, 0.46, 10);
     [0.82, 4.72].forEach((x) => {
       [4.25, 5.25].forEach((z) => {
-        const b = new THREE.Mesh(bollardGeo, curbMat);
+        const b = new Mesh(bollardGeo, curbMat);
         b.position.set(x, 0.45, z);
-        b.castShadow = true;
         world.add(b);
       });
     });
 
     let pointerX = 0, pointerY = 0, currentX = 0, currentY = 0, frame = 0;
-    const clock = new THREE.Clock();
+    let isVisible = true;
+    let lastRenderTime = 0;
+    const clock = new Clock();
 
-    const resize = () => {
-      const { clientWidth: w, clientHeight: h } = mount;
-      if (!w || !h) return;
-      camera.aspect = w / h;
-      camera.fov = w < 560 ? 41 : 34;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    };
-    const ro = new ResizeObserver(resize);
-    ro.observe(mount);
-    resize();
-
-    const onMove = (e) => {
-      const r = mount.getBoundingClientRect();
-      pointerX = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      pointerY = ((e.clientY - r.top) / r.height - 0.5) * 2;
-    };
-    const onLeave = () => { pointerX = 0; pointerY = 0; };
-    mount.addEventListener("pointermove", onMove);
-    mount.addEventListener("pointerleave", onLeave);
-
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-      const cycle = reducedMotion ? 5.8 : (t * 0.7) % 9;
+    const renderScene = (t, staticMode = false) => {
+      const cycle = staticMode ? 4.3 : (t * 0.7) % 9;
       const dist = Math.min(cycle, 5.85);
 
       movingCar.position.z = 8.55 - dist;
       const wheels = movingCar.userData.wheels;
-      if (cycle < 5.85 && !reducedMotion) {
-        wheels.forEach((w) => { w.rotation.x -= 0.035; });
+      if (cycle < 5.85 && !staticMode) {
+        wheels.forEach((w) => { w.rotation.x -= 0.05; });
       }
 
-      const openGate = 1 - THREE.MathUtils.smoothstep(movingCar.position.z, 3.85, 5.35);
+      const openGate = 1 - MathUtils.smoothstep(movingCar.position.z, 3.85, 5.35);
       gatePivot.rotation.z = openGate * Math.PI * 0.43;
 
-      scanPlane.position.y = reducedMotion ? 0.7 : 0.43 + (Math.sin(t * 2.8) + 1) * 0.55;
-      scanMat.opacity = reducedMotion ? 0.14 : 0.12 + (Math.sin(t * 3.2) + 1) * 0.045;
-      scannerLightMat.emissiveIntensity = reducedMotion ? 2 : 2.2 + Math.sin(t * 4) * 0.7;
-      arrow.position.y = 0.266 + (reducedMotion ? 0 : Math.sin(t * 2.4) * 0.012);
+      scanPlane.position.y = staticMode ? 0.7 : 0.43 + (Math.sin(t * 2.8) + 1) * 0.55;
+      scanMat.opacity = staticMode ? 0.16 : 0.12 + (Math.sin(t * 3.2) + 1) * 0.045;
+      scannerLightMat.emissiveIntensity = staticMode ? 2.2 : 2.2 + Math.sin(t * 4) * 0.7;
+      arrow.position.y = 0.266 + (staticMode ? 0 : Math.sin(t * 2.4) * 0.012);
 
-      currentX += (pointerX - currentX) * 0.035;
-      currentY += (pointerY - currentY) * 0.035;
+      currentX += (pointerX - currentX) * 0.06;
+      currentY += (pointerY - currentY) * 0.06;
       world.rotation.y = currentX * 0.035;
       world.rotation.x = currentY * 0.012;
       camera.position.x = 10.8 + currentX * 0.7;
@@ -467,16 +454,70 @@ export default function ParkingModel() {
 
       renderer.render(scene, camera);
     };
-    animate();
+
+    const resize = () => {
+      const { clientWidth: w, clientHeight: h } = mount;
+      if (!w || !h) return;
+      camera.aspect = w / h;
+      camera.fov = w < 560 ? 41 : 34;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      if (reducedMotion || softwareWebGL) {
+        renderScene(0, true);
+      }
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(mount);
+    resize();
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        isVisible = entries[0]?.isIntersecting ?? true;
+      },
+      { threshold: 0.05 }
+    );
+    io.observe(mount);
+
+    const onMove = (e) => {
+      const r = mount.getBoundingClientRect();
+      pointerX = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      pointerY = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      if (softwareWebGL || reducedMotion) {
+        renderScene(0, true);
+      }
+    };
+    const onLeave = () => {
+      pointerX = 0;
+      pointerY = 0;
+      if (softwareWebGL || reducedMotion) {
+        renderScene(0, true);
+      }
+    };
+    mount.addEventListener("pointermove", onMove);
+    mount.addEventListener("pointerleave", onLeave);
+
+    if (reducedMotion || softwareWebGL) {
+      renderScene(0, true);
+    } else {
+      const animate = (now) => {
+        frame = requestAnimationFrame(animate);
+        if (document.hidden || !isVisible) return;
+        if (now - lastRenderTime < 32) return;
+        lastRenderTime = now;
+        renderScene(clock.getElapsedTime(), false);
+      };
+      frame = requestAnimationFrame(animate);
+    }
     setReady(true);
 
     return () => {
       cancelAnimationFrame(frame);
       ro.disconnect();
+      io.disconnect();
       mount.removeEventListener("pointermove", onMove);
       mount.removeEventListener("pointerleave", onLeave);
       scene.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
+        if (!(obj instanceof Mesh)) return;
         obj.geometry?.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });

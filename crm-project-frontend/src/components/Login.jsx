@@ -121,6 +121,29 @@ export default function App({ initialMode }) {
     initialMode === "forgot" || (typeof window !== "undefined" && window.location.pathname === "/forgot-password")
   );
 
+  const [show3DModel, setShow3DModel] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const activate = () => {
+      if (!cancelled) setShow3DModel(true);
+    };
+    const idleId = typeof window.requestIdleCallback === "function"
+      ? window.requestIdleCallback(activate, { timeout: 1800 })
+      : null;
+    const timerId = idleId === null ? window.setTimeout(activate, 1200) : null;
+
+    return () => {
+      cancelled = true;
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, []);
+
   const [form, setForm] = useState({ email_or_mobile: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -424,14 +447,15 @@ button, input { font: inherit; }
   align-items: center; justify-content: center; gap: 10px;
   color: rgba(255,255,255,.7); font-size: 10px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase;
-  transition: opacity .35s ease, visibility .35s ease;
+  transition: opacity .35s ease;
 }
 .model-loader span {
   width: 14px; height: 14px; border: 2px solid rgba(242,101,34,.3);
   border-top-color: #ff8a50; border-radius: 50%;
   animation: spin .8s linear infinite;
 }
-.model-loader--hidden { visibility: hidden; opacity: 0; }
+.model-loader--hidden { opacity: 0; pointer-events: none; }
+.model-loader--hidden span { animation: none; }
 
 .parking-model__fallback {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -571,17 +595,25 @@ button, input { font: inherit; }
             </span>
           </div>
 
-          <Suspense
-            fallback={
-              <div className="parking-model">
-                <div className="model-loader">
-                  <span /> Loading 3D preview…
+          {show3DModel ? (
+            <Suspense
+              fallback={
+                <div className="parking-model">
+                  <div className="model-loader">
+                    <span /> Loading 3D preview…
+                  </div>
                 </div>
+              }
+            >
+              <ParkingModel />
+            </Suspense>
+          ) : (
+            <div className="parking-model" aria-hidden="true">
+              <div className="parking-model__fallback">
+                <div className="parking-model__fallback-badge">Automated Multi-Level Stack</div>
               </div>
-            }
-          >
-            <ParkingModel />
-          </Suspense>
+            </div>
+          )}
         </section>
 
         <section className="auth-panel" aria-label="Account authentication">

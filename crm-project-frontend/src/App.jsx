@@ -127,6 +127,16 @@ function AppRoutes() {
 
   useEffect(() => { setSidebarOpen(false); }, [location.pathname]);
 
+  useEffect(() => {
+    const cleanPath = location.pathname === "/" ? "/login" : location.pathname;
+    const url = `${window.location.origin}${cleanPath}`;
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) canonical.setAttribute("href", url);
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach((el) => {
+      el.setAttribute("href", url);
+    });
+  }, [location.pathname]);
+
   const routeElements = (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
