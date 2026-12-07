@@ -123,25 +123,8 @@ export default function App({ initialMode }) {
 
   const [show3DModel, setShow3DModel] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    const activate = () => {
-      if (!cancelled) setShow3DModel(true);
-    };
-    const idleId = typeof window.requestIdleCallback === "function"
-      ? window.requestIdleCallback(activate, { timeout: 1800 })
-      : null;
-    const timerId = idleId === null ? window.setTimeout(activate, 1200) : null;
-
-    return () => {
-      cancelled = true;
-      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
-      if (timerId !== null) {
-        window.clearTimeout(timerId);
-      }
-    };
+  const activate3D = useCallback(() => {
+    setShow3DModel(true);
   }, []);
 
   const [form, setForm] = useState({ email_or_mobile: "", password: "" });
@@ -459,7 +442,22 @@ button, input { font: inherit; }
 
 .parking-model__fallback {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 12px 24px 20px;
 }
+.parking-model__svg {
+  width: 100%; height: 100%; max-width: 560px; max-height: 360px;
+  filter: drop-shadow(0 24px 38px rgba(2, 13, 24, 0.45));
+}
+.parking-model__cta {
+  position: absolute; right: 32px; bottom: 22px; z-index: 4;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 14px; border-radius: 999px;
+  background: rgba(15, 76, 129, 0.72); border: 1px solid rgba(255, 138, 80, 0.45);
+  color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; cursor: pointer;
+  transition: background .2s ease, border-color .2s ease;
+}
+.parking-model__cta:hover { background: rgba(201, 68, 10, 0.9); border-color: #ff8a50; }
 .parking-model__fallback-badge {
   padding: 12px 20px; border-radius: 12px; background: rgba(255,255,255,.08);
   border: 1px solid rgba(255,138,80,.4); color: #ffffff; font-size: 12px;
@@ -563,7 +561,11 @@ button, input { font: inherit; }
       `}</style>
 
       <div className="login-shell">
-        <section className="visual-panel" aria-label="NNIT Smart Automated Parking overview">
+        <section
+          className="visual-panel"
+          aria-label="NNIT Smart Automated Parking overview"
+          onPointerEnter={activate3D}
+        >
           <div className="visual-panel__grid" aria-hidden="true" />
           <div className="visual-panel__header">
             <Brand inverse />
@@ -608,10 +610,43 @@ button, input { font: inherit; }
               <ParkingModel />
             </Suspense>
           ) : (
-            <div className="parking-model" aria-hidden="true">
-              <div className="parking-model__fallback">
-                <div className="parking-model__fallback-badge">Automated Multi-Level Stack</div>
+            <div className="parking-model">
+              <div className="parking-model__fallback" aria-hidden="true">
+                <svg className="parking-model__svg" viewBox="0 0 640 380" fill="none">
+                  <polygon points="90,220 330,115 560,210 320,318" fill="#1b2633" stroke="#d9dee4" strokeWidth="10" strokeLinejoin="round" />
+                  <polygon points="340,295 450,245 565,295 455,348" fill="#1b2633" stroke="#d9dee4" strokeWidth="8" strokeLinejoin="round" />
+                  <line x1="175" y1="196" x2="225" y2="218" stroke="#ffffff" strokeWidth="3" strokeOpacity="0.85" />
+                  <line x1="215" y1="178" x2="265" y2="200" stroke="#ffffff" strokeWidth="3" strokeOpacity="0.85" />
+                  <line x1="255" y1="160" x2="305" y2="182" stroke="#ffffff" strokeWidth="3" strokeOpacity="0.85" />
+                  <line x1="395" y1="268" x2="495" y2="314" stroke="#F26522" strokeWidth="4" strokeDasharray="10 8" />
+                  <polygon points="150,152 330,72 440,118 260,198" fill="#f2f4f5" />
+                  <polygon points="150,152 260,198 260,224 150,178" fill="#cfd6dd" />
+                  <polygon points="260,198 440,118 440,144 260,224" fill="#0F4C81" />
+                  <polygon points="222,126 322,82 350,94 250,138" fill="#F26522" />
+                  <text x="286" y="114" fill="#ffffff" fontFamily="Manrope, Arial, sans-serif" fontSize="13" fontWeight="800" textAnchor="middle" transform="rotate(-24 286 114)">NNIT PARKING</text>
+                  <rect x="195" y="175" width="38" height="22" rx="6" fill="#f5f7fa" transform="rotate(-24 195 175)" />
+                  <rect x="235" y="158" width="38" height="22" rx="6" fill="#F26522" transform="rotate(-24 235 158)" />
+                  <rect x="275" y="141" width="38" height="22" rx="6" fill="#0F4C81" stroke="#ffffff" strokeOpacity="0.35" transform="rotate(-24 275 141)" />
+                  <rect x="445" y="266" width="44" height="24" rx="7" fill="#F26522" transform="rotate(24 445 266)" />
+                  <path d="M352 232 L352 178 L428 210 L428 264" stroke="#0F4C81" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+                  <line x1="354" y1="185" x2="354" y2="225" stroke="#ff8a50" strokeWidth="3" />
+                  <line x1="426" y1="215" x2="426" y2="256" stroke="#ff8a50" strokeWidth="3" />
+                  <rect x="330" y="232" width="14" height="34" rx="3" fill="#f2f4f5" />
+                  <line x1="337" y1="238" x2="405" y2="206" stroke="#f2f4f5" strokeWidth="5" strokeLinecap="round" />
+                  <line x1="352" y1="231" x2="365" y2="225" stroke="#F26522" strokeWidth="5" />
+                  <line x1="378" y1="219" x2="391" y2="213" stroke="#F26522" strokeWidth="5" />
+                  <rect x="470" y="162" width="24" height="24" rx="4" fill="#0F4C81" />
+                  <text x="482" y="179" fill="#ffffff" fontFamily="Manrope, Arial, sans-serif" fontSize="14" fontWeight="800" textAnchor="middle">P</text>
+                  <line x1="482" y1="186" x2="482" y2="214" stroke="#0F4C81" strokeWidth="4" />
+                </svg>
               </div>
+              <button
+                type="button"
+                className="parking-model__cta"
+                onClick={activate3D}
+              >
+                Launch Interactive 3D
+              </button>
             </div>
           )}
         </section>
