@@ -9,9 +9,21 @@ const SECURITY_HEADERS = {
   'Cross-Origin-Opener-Policy': 'same-origin',
 }
 
+const assetCachePlugin = {
+  name: 'asset-cache-headers',
+  configurePreviewServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url && req.url.startsWith('/assets/')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+      }
+      next()
+    })
+  },
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), assetCachePlugin],
 
   server: {
     host: true,
@@ -31,18 +43,5 @@ export default defineConfig({
     minify: 'esbuild',
     cssMinify: true,
     chunkSizeWarningLimit: 800,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return;
-          if (id.includes('three') || id.includes('@react-three')) return 'vendor-three';
-          if (id.includes('@react-pdf') || id.includes('pdfkit') || id.includes('fontkit')) return 'vendor-pdf';
-          if (id.includes('recharts') || id.includes('apexcharts') || id.includes('chart.js')) return 'vendor-charts';
-          if (id.includes('country-state-city')) return 'vendor-geo';
-          if (id.includes('@fortawesome') || id.includes('react-icons') || id.includes('lucide-react')) return 'vendor-icons';
-          if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) return 'vendor-react';
-        },
-      },
-    },
   },
 })
