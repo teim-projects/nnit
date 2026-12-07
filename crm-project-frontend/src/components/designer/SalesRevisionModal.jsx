@@ -13,10 +13,8 @@ export default function SalesRevisionModal({
   baseApi,
   token = "",
 }) {
-  if (!open || !request) return null;
-
   const currentUserName = localStorage.getItem("user_name") || "Sales Person";
-  const currentVersionNo = request.current_version || (request.versions?.length || 1);
+  const currentVersionNo = request?.current_version || (request?.versions?.length || 1);
   const nextVersionNo = currentVersionNo + 1;
 
   const [revisionNotes, setRevisionNotes] = useState("");
@@ -25,7 +23,7 @@ export default function SalesRevisionModal({
   const [updatedRemark, setUpdatedRemark] = useState("-");
   const [newLayoutFile, setNewLayoutFile] = useState(null);
   const [newLayoutFileName, setNewLayoutFileName] = useState("");
-  const [newLayoutPreview, setNewLayoutPreview] = useState("");
+  const [, setNewLayoutPreview] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -39,6 +37,8 @@ export default function SalesRevisionModal({
       setNewLayoutPreview("");
     }
   }, [request]);
+
+  if (!open || !request) return null;
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];

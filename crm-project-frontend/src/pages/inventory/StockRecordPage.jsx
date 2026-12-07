@@ -18,6 +18,7 @@ export default function StockRecordPage() {
 
   const [categories, setCategories] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [products, setProducts] = useState([]);
   const [records, setRecords] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -27,7 +28,7 @@ export default function StockRecordPage() {
     sku: "",
     type: "receipt", // 'receipt' | 'sent' | 'opening' | 'reserved'
     qty: "",
-    warehouseId: 1,
+    warehouseId: "",
     notes: ""
   });
   const [modalSuccess, setModalSuccess] = useState("");
@@ -35,9 +36,10 @@ export default function StockRecordPage() {
   const loadData = async () => {
     setIsRefreshing(true);
     try {
-      const [catList, whList, data] = await Promise.all([
+      const [catList, whList, prodList, data] = await Promise.all([
         InventoryService.getCategories(),
         InventoryService.getWarehouses(),
+        InventoryService.getProducts(),
         InventoryService.getStockRecords(
           warehouseFilter,
           categoryFilter,
@@ -48,7 +50,11 @@ export default function StockRecordPage() {
       ]);
       setCategories(catList);
       setWarehouses(whList);
+      setProducts(prodList);
       setRecords(data);
+      if (whList.length > 0 && !movementForm.warehouseId) {
+        setMovementForm((prev) => ({ ...prev, warehouseId: whList[0].id }));
+      }
     } catch (err) {
       console.error("Failed to load stock records:", err);
     } finally {
@@ -85,10 +91,7 @@ export default function StockRecordPage() {
       "Opening",
       "Receipt",
       "Sent",
-      "Approved",
-      "Reserved",
-      "Closing",
-      "Available"
+      "Closing"
     ];
     const rows = records.map((r, i) => [
       r.sr || i + 1,
@@ -99,10 +102,7 @@ export default function StockRecordPage() {
       r.opening,
       r.receipt,
       r.sent,
-      r.approved,
-      r.reserved,
-      r.closing,
-      r.available
+      r.closing
     ]);
     const csvContent =
       "data:text/csv;charset=utf-8," +
@@ -141,11 +141,6 @@ export default function StockRecordPage() {
           sentDelta: qty,
           warehouseId: movementForm.warehouseId
         });
-      } else if (movementForm.type === "reserved") {
-        await InventoryService.adjustStockMovement(movementForm.sku, {
-          reservedDelta: qty,
-          warehouseId: movementForm.warehouseId
-        });
       }
 
       setModalSuccess("Stock movement recorded successfully!");
@@ -171,10 +166,7 @@ export default function StockRecordPage() {
   const totalOpening = records.reduce((s, r) => s + (Number(r.opening) || 0), 0);
   const totalReceipt = records.reduce((s, r) => s + (Number(r.receipt) || 0), 0);
   const totalSent = records.reduce((s, r) => s + (Number(r.sent) || 0), 0);
-  const totalApproved = records.reduce((s, r) => s + (Number(r.approved) || 0), 0);
-  const totalReserved = records.reduce((s, r) => s + (Number(r.reserved) || 0), 0);
   const totalClosing = records.reduce((s, r) => s + (Number(r.closing) || 0), 0);
-  const totalAvailable = records.reduce((s, r) => s + (Number(r.available) || 0), 0);
 
   return (
     <div className="p-4 sm:p-5 lg:p-6 space-y-4 w-full pb-16">
@@ -192,10 +184,6 @@ export default function StockRecordPage() {
           <p className="text-xs text-slate-500 mt-1 font-medium flex items-center gap-1.5 flex-wrap">
             <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
               Opening + Receipt - Sent = Closing
-            </span>
-            <span>·</span>
-            <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
-              Available = Closing - Reserved
             </span>
           </p>
         </div>
@@ -335,17 +323,14 @@ export default function StockRecordPage() {
                 <th className="p-3.5 text-right pr-4">OPENING</th>
                 <th className="p-3.5 text-right pr-4">RECEIPT</th>
                 <th className="p-3.5 text-right pr-4">SENT</th>
-                <th className="p-3.5 text-right pr-4">APPROVED</th>
-                <th className="p-3.5 text-right pr-4">RESERVED</th>
-                <th className="p-3.5 text-right pr-4">CLOSING</th>
-                <th className="p-3.5 text-right pr-6">AVAILABLE</th>
+                <th className="p-3.5 text-right pr-6">CLOSING</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {records.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={6}
                     className="p-10 text-center text-slate-400 font-semibold"
                   >
                     No stock records found matching your filters.
@@ -415,30 +400,9 @@ export default function StockRecordPage() {
                         </span>
                       </td>
 
-                      {/* APPROVED */}
-                      <td className="p-3.5 text-right pr-4 font-medium text-slate-500">
-                        {Number(r.approved || 0).toLocaleString("en-IN", {
-                          maximumFractionDigits: 2
-                        })}
-                      </td>
-
-                      {/* RESERVED */}
-                      <td className="p-3.5 text-right pr-4 font-medium text-slate-500">
-                        {Number(r.reserved || 0).toLocaleString("en-IN", {
-                          maximumFractionDigits: 2
-                        })}
-                      </td>
-
                       {/* CLOSING (Opening + Receipt - Sent) */}
-                      <td className="p-3.5 text-right pr-4 font-black text-slate-900 text-[13px]">
+                      <td className="p-3.5 text-right pr-6 font-black text-blue-700 text-[13px]">
                         {Number(r.closing).toLocaleString("en-IN", {
-                          maximumFractionDigits: 2
-                        })}
-                      </td>
-
-                      {/* AVAILABLE (Closing - Reserved) */}
-                      <td className="p-3.5 text-right pr-6 font-black text-blue-600 text-[13px]">
-                        {Number(r.available).toLocaleString("en-IN", {
                           maximumFractionDigits: 2
                         })}
                       </td>
@@ -464,17 +428,8 @@ export default function StockRecordPage() {
                   <td className="p-3.5 text-right pr-4 text-rose-500 font-extrabold">
                     {totalSent.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
                   </td>
-                  <td className="p-3.5 text-right pr-4 text-slate-600 font-extrabold">
-                    {totalApproved.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                  </td>
-                  <td className="p-3.5 text-right pr-4 text-slate-600 font-extrabold">
-                    {totalReserved.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                  </td>
-                  <td className="p-3.5 text-right pr-4 text-slate-900 font-black text-sm">
+                  <td className="p-3.5 text-right pr-6 text-blue-700 font-black text-sm">
                     {totalClosing.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-                  </td>
-                  <td className="p-3.5 text-right pr-6 text-blue-600 font-black text-sm">
-                    {totalAvailable.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
                   </td>
                 </tr>
               </tfoot>
@@ -485,142 +440,149 @@ export default function StockRecordPage() {
 
       {/* ── RECORD MOVEMENT / QUICK ADJUSTMENT MODAL ── */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 animate-scale-up flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-lg font-bold text-slate-900">
                   Record Stock Movement
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Instantly update Opening, Receipt, Sent, or Reserved stock
+                <p className="text-[11px] text-slate-500">
+                  Instantly update Opening, Receipt, or Sent stock
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {modalSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{modalSuccess}</span>
-              </div>
-            )}
+            <form onSubmit={handleRecordMovement} className="flex flex-col flex-1 min-h-0">
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                {modalSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{modalSuccess}</span>
+                  </div>
+                )}
 
-            <form onSubmit={handleRecordMovement} className="space-y-3.5">
-              {/* Product Select */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Select Product *
-                </label>
-                <select
-                  required
-                  value={movementForm.sku}
-                  onChange={(e) =>
-                    setMovementForm({ ...movementForm, sku: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">-- Choose a Product --</option>
-                  {records.map((r) => (
-                    <option key={r.sku} value={r.sku}>
-                      {r.name} ({r.sku})
-                    </option>
-                  ))}
-                </select>
+                <div className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-5 space-y-4">
+                  {/* Product Select */}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Select Product <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      required
+                      value={movementForm.sku}
+                      onChange={(e) =>
+                        setMovementForm({ ...movementForm, sku: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      <option value="">Choose a product...</option>
+                      {products.map((p) => (
+                        <option key={p.sku} value={p.sku}>
+                          {p.name} ({p.sku})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Movement Type */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Movement Type <span className="text-red-500">*</span>
+                      </label>
+                      <select
+                        value={movementForm.type}
+                        onChange={(e) =>
+                          setMovementForm({ ...movementForm, type: e.target.value })
+                        }
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      >
+                        <option value="receipt">Receipt (+ Inward)</option>
+                        <option value="sent">Sent (- Outward)</option>
+                        <option value="opening">Opening Stock Balance</option>
+                      </select>
+                    </div>
+
+                    {/* Quantity */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Quantity <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        placeholder="e.g. 50"
+                        value={movementForm.qty}
+                        onChange={(e) =>
+                          setMovementForm({ ...movementForm, qty: e.target.value })
+                        }
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Warehouse */}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Warehouse
+                    </label>
+                    <select
+                      value={movementForm.warehouseId}
+                      onChange={(e) =>
+                        setMovementForm({
+                          ...movementForm,
+                          warehouseId: e.target.value
+                        })
+                      }
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      {warehouses.map((wh) => (
+                        <option key={wh.id} value={wh.id}>
+                          {wh.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Notes */}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Reference / Reason
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. PO-2026-0042, Site dispatch, or Audit"
+                      value={movementForm.notes}
+                      onChange={(e) =>
+                        setMovementForm({ ...movementForm, notes: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                </div>
               </div>
 
-              {/* Movement Type */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Movement Type *
-                </label>
-                <select
-                  value={movementForm.type}
-                  onChange={(e) =>
-                    setMovementForm({ ...movementForm, type: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                >
-                  <option value="receipt">Receipt (+ Inward / Goods Received)</option>
-                  <option value="sent">Sent (- Outward / Material Dispatched)</option>
-                  <option value="opening">Set / Adjust Opening Stock Balance</option>
-                  <option value="reserved">Reserve / Allocate Stock (Project)</option>
-                </select>
-              </div>
-
-              {/* Quantity */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Quantity *
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="e.g. 50 or 12.5"
-                  value={movementForm.qty}
-                  onChange={(e) =>
-                    setMovementForm({ ...movementForm, qty: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {/* Warehouse */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Warehouse
-                </label>
-                <select
-                  value={movementForm.warehouseId}
-                  onChange={(e) =>
-                    setMovementForm({
-                      ...movementForm,
-                      warehouseId: e.target.value
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                >
-                  {warehouses.map((wh) => (
-                    <option key={wh.id} value={wh.id}>
-                      {wh.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Reference / Reason
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO-2026-0042, Site dispatch, or Audit"
-                  value={movementForm.notes}
-                  onChange={(e) =>
-                    setMovementForm({ ...movementForm, notes: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                 >
                   Save Movement
                 </button>

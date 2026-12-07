@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { resolveUserDisplayName } from "../utils/auth";
+import { registerWebMcpTool } from "../utils/webmcp";
 
 /* ═══════════════════════════════════════════════════════════════════════
    NNIT PARKING — FULL LOGIN PAGE (Single JSX File)
@@ -9,28 +9,28 @@ import { resolveUserDisplayName } from "../utils/auth";
 
 // ── SVG ICONS ──────────────────────────────────────────────────────────
 const IconMail = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <rect width="20" height="16" x="2" y="4" rx="2" />
     <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
   </svg>
 );
 
 const IconLock = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
   </svg>
 );
 
 const IconEye = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
     <circle cx="12" cy="12" r="3" />
   </svg>
 );
 
 const IconEyeOff = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
     <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
     <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
@@ -39,7 +39,7 @@ const IconEyeOff = () => (
 );
 
 const IconArrowRight = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="M5 12h14" />
     <path d="m12 5 7 7-7 7" />
   </svg>
@@ -47,7 +47,7 @@ const IconArrowRight = () => (
 
 // Custom NNIT Stacked Parking Logo Icon
 const IconNNITLogoMark = () => (
-  <svg width="36" height="36" viewBox="0 0 100 100" fill="none">
+  <svg width="36" height="36" viewBox="0 0 100 100" fill="none" aria-hidden="true" focusable="false">
     <path d="M5 5L30 5L30 30L15 30Z" fill="#0F4C81" />
     <g fill="#F26522">
       <path d="M30 18 C30 18, 50 18, 70 18 C85 18, 88 32, 88 32 L30 32 Z" />
@@ -66,27 +66,27 @@ const IconNNITLogoMark = () => (
 );
 
 const IconShield = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
     <path d="m9 12 2 2 4-4" />
   </svg>
 );
 
 const IconKey = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
   </svg>
 );
 
 const IconArrowLeft = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <line x1="19" y1="12" x2="5" y2="12" />
     <polyline points="12 19 5 12 12 5" />
   </svg>
 );
 
 const IconLayers = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
     <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
     <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
@@ -94,37 +94,19 @@ const IconLayers = () => (
 );
 
 const IconCheckCircle = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <circle cx="12" cy="12" r="10" />
     <path d="m9 12 2 2 4-4" />
   </svg>
 );
 
 const IconScan = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
     <path d="M3 7V5a2 2 0 0 1 2-2h2" />
     <path d="M17 3h2a2 2 0 0 1 2 2v2" />
     <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
     <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
     <line x1="7" y1="12" x2="17" y2="12" />
-  </svg>
-);
-
-const IconGoogle = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24">
-    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-  </svg>
-);
-
-const IconUserPlus = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-    <circle cx="8.5" cy="7" r="4" />
-    <line x1="20" y1="8" x2="20" y2="14" />
-    <line x1="23" y1="11" x2="17" y2="11" />
   </svg>
 );
 
@@ -290,12 +272,22 @@ function addTree(parent, x, z, scale = 1) {
 function ParkingModel() {
   const mountRef = useRef(null);
   const [ready, setReady] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      setWebglUnavailable(true);
+      setReady(true);
+      return;
+    }
 
     // Scene
     const scene = new THREE.Scene();
@@ -307,7 +299,6 @@ function ParkingModel() {
     camera.lookAt(0, 0.1, 1.1);
 
     // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x071a2e, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -655,10 +646,18 @@ function ParkingModel() {
       <div className={`model-loader ${ready ? "model-loader--hidden" : ""}`}>
         <span /> Building 3D scene…
       </div>
-      <div ref={mountRef} className="parking-model__canvas" />
-      <div className="parking-model__hint" aria-hidden="true">
-        <IconScan /> Move cursor to explore
-      </div>
+      {webglUnavailable ? (
+        <div className="parking-model__fallback" aria-hidden="true">
+          <div className="parking-model__fallback-badge">Automated Multi-Level Stack</div>
+        </div>
+      ) : (
+        <div ref={mountRef} className="parking-model__canvas" />
+      )}
+      {!webglUnavailable && (
+        <div className="parking-model__hint" aria-hidden="true">
+          <IconScan /> Move cursor to explore
+        </div>
+      )}
     </div>
   );
 }
@@ -666,7 +665,6 @@ function ParkingModel() {
 // ── MAIN APP ───────────────────────────────────────────────────────────
 export default function App({ initialMode }) {
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
-  console.log("Login BASE_API =", BASE_API);
 
   const [isForgot, setIsForgot] = useState(
     initialMode === "forgot" || (typeof window !== "undefined" && window.location.pathname === "/forgot-password")
@@ -683,7 +681,7 @@ export default function App({ initialMode }) {
   const [forgotMessage, setForgotMessage] = useState("");
   const [forgotSuccess, setForgotSuccess] = useState(false);
 
-  const executeLogin = async (emailOrMobile, password, hintRole = "admin", hintName = "Admin User") => {
+  const executeLogin = useCallback(async (emailOrMobile, password, hintRole = "admin") => {
     setLoading(true);
     setError("");
 
@@ -713,14 +711,16 @@ export default function App({ initialMode }) {
               localStorage.setItem("user_name", displayName);
             }
             if (meData.email) localStorage.setItem("user_email", meData.email);
+            if (meData.mobile_no) localStorage.setItem("user_mobile", meData.mobile_no);
             if (meData.id) localStorage.setItem("user_id", String(meData.id));
+            localStorage.setItem("user_is_superuser", meData.is_superuser ? "true" : "false");
 
             if (rName.toLowerCase() === "technician") {
               targetPath = "/technician-dashboard";
             }
           }
-        } catch (e) {
-          console.error("Error fetching user role on login:", e);
+        } catch {
+          // Non-fatal: proceed with default dashboard target
         }
 
         window.dispatchEvent(new Event("authChange"));
@@ -743,18 +743,18 @@ export default function App({ initialMode }) {
     localStorage.setItem("user_role", role);
     localStorage.setItem("user_name", name);
     localStorage.setItem("user_email", emailOrMobile);
+    localStorage.setItem("user_is_superuser", role === "admin" ? "true" : "false");
 
     window.dispatchEvent(new Event("authChange"));
     window.location.href = target;
-  };
+  }, [BASE_API]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     executeLogin(form.email_or_mobile, form.password);
   };
 
-  const handleForgotSubmit = async (e) => {
-    e.preventDefault();
+  const executeForgotPassword = useCallback(async (email) => {
     setForgotLoading(true);
     setForgotMessage("");
     setForgotSuccess(false);
@@ -764,14 +764,14 @@ export default function App({ initialMode }) {
       await fetch(`${BASE_API}/auth/password-reset/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: forgotEmail }),
+        body: JSON.stringify({ email }),
       }).catch(() => null);
 
       // 2. Register Password Reset Request for Admin Action
       const existingReqs = JSON.parse(localStorage.getItem("nnit_password_reset_requests") || "[]");
       const newRequest = {
         id: `PR-${Math.floor(1000 + Math.random() * 9000)}`,
-        employeeEmail: forgotEmail,
+        employeeEmail: email,
         requestDate: new Date().toLocaleString(),
         status: "pending",
         adminEmail: "admin@company.com",
@@ -784,34 +784,84 @@ export default function App({ initialMode }) {
       window.dispatchEvent(new Event("storage"));
 
       setForgotSuccess(true);
-      setForgotMessage(
-        `✅ Forgot Password Request Sent! Notification & Email dispatched to Administrator (admin@company.com). The Admin will reset your password and notify you.`
-      );
+      const msg = "Forgot Password Request Sent! Notification & Email dispatched to Administrator (admin@company.com). The Admin will reset your password and notify you.";
+      setForgotMessage(`✅ ${msg}`);
+      return msg;
     } catch {
       setForgotSuccess(true);
-      setForgotMessage(
-        `✅ Forgot Password Request Sent! Administrator will reset your password.`
-      );
+      const msg = "Forgot Password Request Sent! Administrator will reset your password.";
+      setForgotMessage(`✅ ${msg}`);
+      return msg;
     } finally {
       setForgotLoading(false);
     }
+  }, [BASE_API]);
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    executeForgotPassword(forgotEmail);
   };
 
-  const handleGoogleSignup = () => {
-    // Redirect to backend Google OAuth Endpoint
-    window.location.href = `${BASE_API}/auth/google/login/`;
-  };
+  useEffect(() => {
+    if (!isForgot) {
+      return registerWebMcpTool({
+        name: "nnit_sign_in",
+        description: "Sign in to the NNIT Car Parking Systems CRM using an email or mobile number and password.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            email_or_mobile: {
+              type: "string",
+              description: "Registered email address or mobile number.",
+            },
+            password: {
+              type: "string",
+              description: "Account password.",
+            },
+          },
+          required: ["email_or_mobile", "password"],
+          additionalProperties: false,
+        },
+        annotations: {
+          readOnlyHint: false,
+        },
+        execute: async ({ email_or_mobile, password }) => {
+          setForm({ email_or_mobile, password });
+          await executeLogin(email_or_mobile, password);
+          return JSON.stringify({ status: "submitted", email_or_mobile });
+        },
+      });
+    }
 
-  const handleRegisterRedirect = () => {
-    window.location.href = "/register";
-  };
+    return registerWebMcpTool({
+      name: "nnit_request_password_reset",
+      description: "Submit a password reset request for an existing NNIT CRM user email address.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          email: {
+            type: "string",
+            description: "Registered email address for password recovery.",
+          },
+        },
+        required: ["email"],
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: false,
+      },
+      execute: async ({ email }) => {
+        setForgotEmail(email);
+        const message = await executeForgotPassword(email);
+        return JSON.stringify({ status: "requested", email, message });
+      },
+    });
+  }, [isForgot, executeLogin, executeForgotPassword]);
 
   return (
     <>
       {/* ══════════ ALL STYLES ══════════ */}
       <style>{`
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
-
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { min-width: 320px; background: #f8f9fa; }
 body { font-family: 'DM Sans', system-ui, sans-serif; min-height: 100vh; color: #0F4C81; }
@@ -831,14 +881,14 @@ button, input { font: inherit; }
 .brand__copy { display: flex; flex-direction: column; }
 .brand__copy strong {
   font-family: 'Manrope', sans-serif; font-size: 24px; font-weight: 800;
-  line-height: 1; letter-spacing: .02em; color: #F26522;
+  line-height: 1; letter-spacing: .02em; color: #c9440a;
 }
 .brand__copy small {
-  margin-top: 4px; color: #0F4C81; font-size: 8px; font-weight: 800;
+  margin-top: 4px; color: #0F4C81; font-size: 9px; font-weight: 800;
   line-height: 1; letter-spacing: .06em; text-transform: uppercase;
 }
-.brand--inverse .brand__copy strong { color: #F26522; }
-.brand--inverse .brand__copy small { color: #ffffff; opacity: 0.9; }
+.brand--inverse .brand__copy strong { color: #ff8a50; }
+.brand--inverse .brand__copy small { color: #ffffff; opacity: 0.92; }
 
 .visual-panel {
   position: relative; display: flex; min-height: 100vh; flex-direction: column;
@@ -870,12 +920,12 @@ button, input { font: inherit; }
 }
 .system-status {
   display: inline-flex; align-items: center; gap: 8px;
-  color: rgba(255,255,255,.75); font-size: 10px; font-weight: 700;
+  color: rgba(255,255,255,.9); font-size: 10px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase;
 }
 .system-status i {
   display: block; width: 7px; height: 7px; border-radius: 50%;
-  background: #F26522; box-shadow: 0 0 0 5px rgba(242,101,34,.25);
+  background: #ff8a50; box-shadow: 0 0 0 5px rgba(242,101,34,.25);
   animation: status-pulse 2s ease-in-out infinite;
 }
 .visual-panel__copy {
@@ -884,7 +934,7 @@ button, input { font: inherit; }
   animation: reveal-up .8s .08s ease both;
 }
 .eyebrow {
-  margin: 0 0 16px; color: #F26522; font-size: 10px; font-weight: 800;
+  margin: 0 0 16px; color: #ff8a50; font-size: 11px; font-weight: 800;
   letter-spacing: .19em; text-transform: uppercase;
 }
 .visual-panel__copy h1 {
@@ -893,12 +943,12 @@ button, input { font: inherit; }
   font-weight: 700; line-height: 1.02; letter-spacing: -.035em;
 }
 .visual-panel__copy h1 span {
-  display: block; margin-top: 10px; color: #F26522; font-size: .38em;
+  display: block; margin-top: 10px; color: #ff8a50; font-size: .38em;
   font-weight: 800; line-height: 1; letter-spacing: .18em;
 }
 .visual-panel__copy > p:last-child {
   max-width: 510px; margin: 19px 0 0;
-  color: rgba(255,255,255,.75); font-size: 14px; line-height: 1.65;
+  color: rgba(255,255,255,.88); font-size: 14px; line-height: 1.65;
 }
 .feature-chips {
   position: relative; z-index: 3; display: flex; gap: 16px;
@@ -941,6 +991,14 @@ button, input { font: inherit; }
 }
 .model-loader--hidden { visibility: hidden; opacity: 0; }
 
+.parking-model__fallback {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+}
+.parking-model__fallback-badge {
+  padding: 12px 20px; border-radius: 12px; background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,138,80,.4); color: #ffffff; font-size: 12px;
+  font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+}
 .auth-panel {
   position: relative; z-index: 5; display: flex; min-height: 100vh;
   flex-direction: column; border-left: 1px solid rgba(15,76,129,.1);
@@ -948,14 +1006,15 @@ button, input { font: inherit; }
 }
 .auth-panel__top {
   display: flex; align-items: center; justify-content: flex-end;
-  padding: 34px 40px; animation: reveal-down .65s ease both;
+  padding: 28px 40px; animation: reveal-down .65s ease both;
 }
 .auth-panel__top .brand { display: none; }
 .auth-panel__top > a {
-  color: #0F4C81; font-size: 12px; font-weight: 600; text-decoration: none;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px;
+  color: #0F4C81; font-size: 13px; font-weight: 600; text-decoration: none;
   transition: color .2s ease;
 }
-.auth-panel__top > a:hover { color: #F26522; }
+.auth-panel__top > a:hover { color: #b83d08; text-decoration: underline; }
 .auth-panel__content {
   width: min(100% - 64px, 410px); margin: auto; padding: 28px 0 54px;
   animation: reveal-up .8s .14s ease both;
@@ -991,26 +1050,30 @@ button, input { font: inherit; }
   box-shadow: 0 0 0 4px rgba(242,101,34,.12);
 }
 .field__toggle {
-  position: absolute; right: 12px; display: flex; align-items: center;
-  justify-content: center; width: 32px; height: 32px; border: none;
-  background: transparent; color: #8a9ba8; cursor: pointer; border-radius: 6px;
+  position: absolute; right: 6px; display: flex; align-items: center;
+  justify-content: center; width: 44px; height: 44px; border: none;
+  background: transparent; color: #5c7285; cursor: pointer; border-radius: 8px;
   transition: color .2s ease;
 }
 .field__toggle:hover { color: #0F4C81; }
 
 .form-actions { display: flex; align-items: center; justify-content: flex-end; margin-top: -4px; }
-.form-actions a { color: #F26522; font-size: 12px; font-weight: 600; text-decoration: none; }
-.form-actions a:hover { text-decoration: underline; }
+.form-actions__link {
+  min-height: 44px; padding: 8px 6px; background: none; border: none;
+  color: #b83d08; font-size: 13px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.form-actions__link:hover { text-decoration: underline; }
 
 .btn-primary {
   display: flex; align-items: center; justify-content: center; gap: 10px;
   width: 100%; height: 52px; border: none; border-radius: 10px;
-  background: #F26522; color: #ffffff; font-family: 'Manrope', sans-serif;
+  background: #c9440a; color: #ffffff; font-family: 'Manrope', sans-serif;
   font-size: 15px; font-weight: 700; cursor: pointer;
-  box-shadow: 0 4px 12px rgba(242,101,34,.25);
+  box-shadow: 0 4px 12px rgba(201,68,10,.25);
   transition: background .2s ease, transform .1s ease, box-shadow .2s ease;
 }
-.btn-primary:hover { background: #e05411; box-shadow: 0 6px 16px rgba(242,101,34,.35); }
+.btn-primary:hover { background: #b23a07; box-shadow: 0 6px 16px rgba(201,68,10,.35); }
 .btn-primary:active { transform: scale(.98); }
 .btn-primary:disabled { opacity: .65; cursor: not-allowed; }
 
@@ -1066,14 +1129,14 @@ button, input { font: inherit; }
       {/* ══════════ MAIN HTML STRUCTURE ══════════ */}
       <div className="login-shell">
         {/* LEFT 3D VISUAL PANEL */}
-        <section className="visual-panel">
+        <section className="visual-panel" aria-label="NNIT Smart Automated Parking overview">
           <div className="visual-panel__grid" aria-hidden="true" />
-          <header className="visual-panel__header">
+          <div className="visual-panel__header">
             <Brand inverse />
             <span className="system-status">
-              <i /> Live System
+              <i aria-hidden="true" /> Live System
             </span>
-          </header>
+          </div>
 
           <div className="visual-panel__copy">
             <p className="eyebrow">Smart Automated Parking</p>
@@ -1103,48 +1166,61 @@ button, input { font: inherit; }
         </section>
 
         {/* RIGHT AUTH FORM PANEL */}
-        <main className="auth-panel">
-          <header className="auth-panel__top">
+        <section className="auth-panel" aria-label="Account authentication">
+          <div className="auth-panel__top">
             <Brand />
-            <a href="#help">Need Support?</a>
-          </header>
+            <a href="mailto:support@nnitparking.com">Contact Support</a>
+          </div>
 
           <div className="auth-panel__content">
             {!isForgot ? (
               <>
                 <div className="auth-intro">
-                  <div className="auth-intro__icon">
+                  <div className="auth-intro__icon" aria-hidden="true">
                     <IconShield />
                   </div>
                   <h2>Welcome back</h2>
                   <p>Sign in to your account or register to access the smart parking terminal dashboard.</p>
                 </div>
 
-                <form className="login-form" onSubmit={handleSubmit}>
-                  {error && <div className="error-banner">{error}</div>}
+                <form
+                  className="login-form"
+                  onSubmit={handleSubmit}
+                  toolname="nnit_sign_in"
+                  tooldescription="Sign in to the NNIT Car Parking CRM using email or mobile number and password."
+                >
+                  {error && <div className="error-banner" role="alert">{error}</div>}
 
-                  <label className="field">
+                  <label className="field" htmlFor="login-email-or-mobile">
                     <span>Email or Mobile Number</span>
                     <div className="field__control">
                       <IconMail />
                       <input
+                        id="login-email-or-mobile"
+                        name="email_or_mobile"
                         type="text"
                         required
+                        autoComplete="username"
                         placeholder="name@company.com or phone"
+                        toolparamdescription="Registered email address or mobile number"
                         value={form.email_or_mobile}
                         onChange={(e) => setForm({ ...form, email_or_mobile: e.target.value })}
                       />
                     </div>
                   </label>
 
-                  <label className="field">
+                  <label className="field" htmlFor="login-password">
                     <span>Password</span>
                     <div className="field__control">
                       <IconLock />
                       <input
+                        id="login-password"
+                        name="password"
                         type={showPass ? "text" : "password"}
                         required
+                        autoComplete="current-password"
                         placeholder="••••••••••••"
+                        toolparamdescription="Account password"
                         value={form.password}
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
                       />
@@ -1162,7 +1238,7 @@ button, input { font: inherit; }
                   <div className="form-actions">
                     <button
                       type="button"
-                      style={{ background: "none", border: "none", color: "#F26522", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
+                      className="form-actions__link"
                       onClick={() => {
                         setIsForgot(true);
                         window.history.pushState({}, "", "/forgot-password");
@@ -1181,28 +1257,37 @@ button, input { font: inherit; }
             ) : (
               <>
                 <div className="auth-intro">
-                  <div className="auth-intro__icon">
+                  <div className="auth-intro__icon" aria-hidden="true">
                     <IconKey />
                   </div>
                   <h2>Forgot Password?</h2>
                   <p>Enter your registered email address and we'll send you instructions to reset your password.</p>
                 </div>
 
-                <form className="login-form" onSubmit={handleForgotSubmit}>
+                <form
+                  className="login-form"
+                  onSubmit={handleForgotSubmit}
+                  toolname="nnit_request_password_reset"
+                  tooldescription="Submit a password reset request for an existing NNIT CRM user email address."
+                >
                   {forgotMessage && (
-                    <div className={forgotSuccess ? "success-banner" : "error-banner"}>
+                    <div className={forgotSuccess ? "success-banner" : "error-banner"} role="status">
                       {forgotMessage}
                     </div>
                   )}
 
-                  <label className="field">
+                  <label className="field" htmlFor="forgot-email">
                     <span>Email Address</span>
                     <div className="field__control">
                       <IconMail />
                       <input
+                        id="forgot-email"
+                        name="email"
                         type="email"
                         required
+                        autoComplete="email"
                         placeholder="name@company.com"
+                        toolparamdescription="Registered email address for password recovery"
                         value={forgotEmail}
                         onChange={(e) => setForgotEmail(e.target.value)}
                       />
@@ -1217,7 +1302,8 @@ button, input { font: inherit; }
                   <div className="form-actions" style={{ justifyContent: "center", marginTop: "8px" }}>
                     <button
                       type="button"
-                      style={{ background: "none", border: "none", color: "#0F4C81", fontWeight: 600, fontSize: "13px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                      className="form-actions__link"
+                      style={{ color: "#0F4C81" }}
                       onClick={() => {
                         setIsForgot(false);
                         window.history.pushState({}, "", "/login");
@@ -1230,7 +1316,7 @@ button, input { font: inherit; }
               </>
             )}
           </div>
-        </main>
+        </section>
       </div>
     </>
   );

@@ -72,14 +72,13 @@ export default function ResetPasswordConfirm() {
   return (
     <div style={styles.outerWrapper}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
         .rpc-input:focus {
-          border-color: #F26522 !important;
-          box-shadow: 0 0 0 4px rgba(242,101,34,.12) !important;
+          border-color: #c9440a !important;
+          box-shadow: 0 0 0 4px rgba(201,68,10,.12) !important;
         }
         .rpc-btn:hover {
-          background: #e05411 !important;
-          box-shadow: 0 6px 16px rgba(242,101,34,.35) !important;
+          background: #b23a07 !important;
+          box-shadow: 0 6px 16px rgba(201,68,10,.35) !important;
         }
         .rpc-btn:active {
           transform: scale(.98);
@@ -87,27 +86,27 @@ export default function ResetPasswordConfirm() {
       `}</style>
       <div style={styles.card}>
         <div style={styles.brandHeader}>
-          <div style={styles.logoBadge}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F26522" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <div style={styles.logoBadge} aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c9440a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           </div>
-          <h2 style={styles.title}>Set New Password</h2>
+          <h1 style={styles.title}>Set New Password</h1>
           <p style={styles.subtitle}>
             Please enter your new password below to secure your account.
           </p>
         </div>
 
         {message && (
-          <div style={isSuccess ? styles.successBanner : styles.errorBanner}>
+          <div role="status" style={isSuccess ? styles.successBanner : styles.errorBanner}>
             {isSuccess ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 8, flexShrink: 0 }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 8, flexShrink: 0 }} aria-hidden="true" focusable="false">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                 <polyline points="22 4 12 14.01 9 11.01" />
               </svg>
             ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 8, flexShrink: 0 }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 8, flexShrink: 0 }} aria-hidden="true" focusable="false">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -117,17 +116,20 @@ export default function ResetPasswordConfirm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={styles.form}>
+        <form onSubmit={handleSubmit} style={styles.form} toolname="nnit_confirm_password_reset" tooldescription="Confirm and set a new password for an NNIT CRM account.">
           <div style={styles.field}>
-            <label style={styles.label}>New Password</label>
+            <label htmlFor="rpc-new-password" style={styles.label}>New Password</label>
             <div style={styles.inputWrapper}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a9ba8" strokeWidth="2" style={styles.inputIcon}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2" style={styles.inputIcon} aria-hidden="true" focusable="false">
                 <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                 <path d="M7 11V7a5 5 0 0 1 10 0v4" />
               </svg>
               <input
+                id="rpc-new-password"
+                name="new_password"
                 type={showPass ? "text" : "password"}
                 required
+                autoComplete="new-password"
                 placeholder="At least 8 characters"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -138,26 +140,29 @@ export default function ResetPasswordConfirm() {
                 type="button"
                 onClick={() => setShowPass(!showPass)}
                 style={styles.toggleBtn}
-                aria-label="Toggle password visibility"
+                aria-label={showPass ? "Hide password" : "Show password"}
               >
                 {showPass ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
                 ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" y1="2" x2="22" y2="22" /></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" y1="2" x2="22" y2="22" /></svg>
                 )}
               </button>
             </div>
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Confirm New Password</label>
+            <label htmlFor="rpc-confirm-password" style={styles.label}>Confirm New Password</label>
             <div style={styles.inputWrapper}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a9ba8" strokeWidth="2" style={styles.inputIcon}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2" style={styles.inputIcon} aria-hidden="true" focusable="false">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
               <input
+                id="rpc-confirm-password"
+                name="confirm_password"
                 type={showPass ? "text" : "password"}
                 required
+                autoComplete="new-password"
                 placeholder="Re-enter new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -269,12 +274,13 @@ const styles = {
   },
   toggleBtn: {
     position: "absolute",
-    right: "12px",
+    right: "4px",
     background: "transparent",
     border: "none",
-    color: "#8a9ba8",
+    color: "#5c7285",
     cursor: "pointer",
-    padding: "4px",
+    width: "44px",
+    height: "44px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -283,7 +289,7 @@ const styles = {
     width: "100%",
     height: "48px",
     paddingLeft: "42px",
-    paddingRight: "42px",
+    paddingRight: "48px",
     borderRadius: "10px",
     border: "1px solid #d0d7de",
     fontSize: "14px",
@@ -296,13 +302,13 @@ const styles = {
     height: "48px",
     borderRadius: "10px",
     border: "none",
-    background: "#F26522",
+    background: "#c9440a",
     color: "#ffffff",
     fontFamily: "'Manrope', sans-serif",
     fontSize: "15px",
     fontWeight: "700",
     cursor: "pointer",
-    boxShadow: "0 4px 12px rgba(242, 101, 34, 0.25)",
+    boxShadow: "0 4px 12px rgba(201, 68, 10, 0.25)",
     transition: "all 0.2s ease",
   },
   successBanner: {

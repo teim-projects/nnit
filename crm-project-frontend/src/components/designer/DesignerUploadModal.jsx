@@ -14,8 +14,7 @@ import {
 import Swal from "sweetalert2";
 import {
   storeFileInDB,
-  safeSaveDesignRequests,
-  triggerFileDownload
+  safeSaveDesignRequests
 } from "../../utils/designFileStorage";
 import { isSameDesignRequest } from "../../utils/auth";
 
@@ -27,14 +26,11 @@ export default function DesignerUploadModal({
   baseApi,
   token = "",
 }) {
-  if (!open || !request) return null;
-
-  const currentRole = (localStorage.getItem("user_role") || "designer").toLowerCase();
   const currentUserName = localStorage.getItem("user_name") || "Designer Engineer";
 
-  const isRevision = request.status === "revision_requested";
-  const currentVersionNo = request.current_version || (request.versions?.length || 1);
-  const targetVersionNo = isRevision ? currentVersionNo : (request.drawingUrl || request.drawingFiles?.length ? currentVersionNo + 1 : currentVersionNo);
+  const isRevision = request?.status === "revision_requested";
+  const currentVersionNo = request?.current_version || (request?.versions?.length || 1);
+  const targetVersionNo = isRevision ? currentVersionNo : (request?.drawingUrl || request?.drawingFiles?.length ? currentVersionNo + 1 : currentVersionNo);
 
   const [drawingTitle, setDrawingTitle] = useState("");
   const [drawingSpecs, setDrawingSpecs] = useState("");
@@ -77,6 +73,8 @@ export default function DesignerUploadModal({
       }
     }
   }, [request, isRevision, targetVersionNo]);
+
+  if (!open || !request) return null;
 
   // Determine file type category helper
   const detectFileType = (fileName = "") => {

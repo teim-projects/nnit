@@ -1017,124 +1017,132 @@ export default function ProductPriceComparison({ defaultTab = "all" }) {
 
       {/* ── MODAL: RECORD PRICE REVISION ── */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 animate-scale-up flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
               <div>
-                <h3 className="text-base font-black text-slate-900">
+                <h3 className="text-lg font-bold text-slate-900">
                   Record Price Revision
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-[11px] text-slate-500">
                   Update product procurement rate and append to audit history
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setAddModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {formSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{formSuccess}</span>
-              </div>
-            )}
+            <form onSubmit={handleAddRevisionSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                {formSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{formSuccess}</span>
+                  </div>
+                )}
 
-            <form onSubmit={handleAddRevisionSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Select Product *
-                </label>
-                <select
-                  required
-                  value={revisionForm.sku}
-                  onChange={(e) => {
-                    const found = (data.products || []).find((p) => p.sku === e.target.value);
-                    setRevisionForm({
-                      ...revisionForm,
-                      sku: e.target.value,
-                      newPrice: found ? found.currentPrice : ""
-                    });
-                  }}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">-- Choose Product --</option>
-                  {(data.products || []).map((p) => (
-                    <option key={p.sku} value={p.sku}>
-                      {p.name} (Current: ₹{p.currentPrice?.toLocaleString()})
-                    </option>
-                  ))}
-                </select>
+                <div className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-5 space-y-4">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Select Product <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      required
+                      value={revisionForm.sku}
+                      onChange={(e) => {
+                        const found = (data.products || []).find((p) => p.sku === e.target.value);
+                        setRevisionForm({
+                          ...revisionForm,
+                          sku: e.target.value,
+                          newPrice: found ? found.currentPrice : ""
+                        });
+                      }}
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    >
+                      <option value="">Choose product...</option>
+                      {(data.products || []).map((p) => (
+                        <option key={p.sku} value={p.sku}>
+                          {p.name} (Current: ₹{p.currentPrice?.toLocaleString()})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        New Procurement Rate (₹) <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        placeholder="e.g. 25500"
+                        value={revisionForm.newPrice}
+                        onChange={(e) => setRevisionForm({ ...revisionForm, newPrice: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 font-mono font-bold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Effective Revision Date
+                      </label>
+                      <input
+                        type="date"
+                        value={revisionForm.date}
+                        onChange={(e) => setRevisionForm({ ...revisionForm, date: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Reason for Price Change <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Raw material surge, Vendor renegotiation"
+                      value={revisionForm.reason}
+                      onChange={(e) => setRevisionForm({ ...revisionForm, reason: e.target.value })}
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Reference Document / PO Number
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. PO-2026-0044"
+                      value={revisionForm.refDoc}
+                      onChange={(e) => setRevisionForm({ ...revisionForm, refDoc: e.target.value })}
+                      className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 font-mono placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  New Procurement Rate (₹) *
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="e.g. 25500"
-                  value={revisionForm.newPrice}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, newPrice: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-blue-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Effective Revision Date
-                </label>
-                <input
-                  type="date"
-                  value={revisionForm.date}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, date: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Reason for Price Change *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Raw material surge, Vendor renegotiation"
-                  value={revisionForm.reason}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, reason: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Reference Document / PO Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO-2026-0044"
-                  value={revisionForm.refDoc}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, refDoc: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between shrink-0">
                 <button
                   type="button"
                   onClick={() => setAddModalOpen(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
                 >
                   Save Revision
                 </button>

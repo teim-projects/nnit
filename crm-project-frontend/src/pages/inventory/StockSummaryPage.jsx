@@ -67,8 +67,7 @@ export default function StockSummaryPage() {
 
   // Aggregate stats
   const totalValuation = stockList.reduce((sum, item) => sum + (item.totalValuation || 0), 0);
-  const totalAvailable = stockList.reduce((sum, item) => sum + (item.availableQty || 0), 0);
-  const totalReserved = stockList.reduce((sum, item) => sum + (item.reservedQty || 0), 0);
+  const totalClosing = stockList.reduce((sum, item) => sum + (item.onHandQty || 0), 0);
 
   // Shortage items across unfiltered scope for this warehouse
   const lowStockItems = allStockList.filter((item) => item.status === "Low Stock" || item.status === "Out of Stock");
@@ -77,9 +76,9 @@ export default function StockSummaryPage() {
   const lowStockOnlyCount = allStockList.filter((item) => item.status === "Low Stock").length;
 
   const exportCSV = () => {
-    const headers = "SKU,Product Name,Category,Warehouse,On Hand,Reserved,Available,Min Safety,Status,Unit Cost,Total Value\n";
+    const headers = "SKU,Product Name,Category,Warehouse,Closing Stock,Min Safety,Status,Unit Cost,Total Value\n";
     const rows = stockList.map((i) =>
-      `"${i.sku}","${i.name}","${i.category}","${i.warehouseName}",${i.onHandQty},${i.reservedQty},${i.availableQty},${i.minStock},"${i.status}",${i.costPrice},${i.totalValuation}`
+      `"${i.sku}","${i.name}","${i.category}","${i.warehouseName}",${i.onHandQty},${i.minStock},"${i.status}",${i.costPrice},${i.totalValuation}`
     ).join("\n");
     const blob = new Blob([headers + rows], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -104,7 +103,7 @@ export default function StockSummaryPage() {
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Monitor available vs allocated inventory, physical warehouse balances, reorder safety thresholds, and shortages.
+            Monitor physical warehouse closing balances, reorder safety thresholds, and shortages.
           </p>
         </div>
 
@@ -163,7 +162,7 @@ export default function StockSummaryPage() {
       </div>
 
       {/* ── SUMMARY METRIC CARDS ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Valuation</span>
           <div className="text-xl font-black text-blue-700 mt-1">
@@ -173,15 +172,9 @@ export default function StockSummaryPage() {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Available Stock</span>
-          <div className="text-xl font-black text-slate-900 mt-1">{totalAvailable} Units</div>
-          <span className="text-[10px] text-emerald-600 font-semibold mt-0.5 block">Ready for assembly & dispatch</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Reserved / Allocated</span>
-          <div className="text-xl font-black text-indigo-700 mt-1">{totalReserved} Units</div>
-          <span className="text-[10px] text-slate-500 mt-0.5 block">Allocated to pending site orders</span>
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Closing Stock</span>
+          <div className="text-xl font-black text-slate-900 mt-1">{totalClosing} Units</div>
+          <span className="text-[10px] text-emerald-600 font-semibold mt-0.5 block">Opening + Receipt - Sent</span>
         </div>
 
         {/* 4th Card: CLICKABLE POP-OFF LOW STOCK ALERT CARD */}
@@ -366,9 +359,7 @@ export default function StockSummaryPage() {
                 <th className="p-3.5">Product Name</th>
                 <th className="p-3.5">Category</th>
                 <th className="p-3.5">Warehouse</th>
-                <th className="p-3.5 text-center">On-Hand</th>
-                <th className="p-3.5 text-center">Allocated</th>
-                <th className="p-3.5 text-center">Available Stock</th>
+                <th className="p-3.5 text-center">Closing Stock</th>
                 <th className="p-3.5 text-center">Reorder Min</th>
                 <th className="p-3.5 text-center">Status</th>
                 <th className="p-3.5 text-right">Unit Cost</th>
@@ -379,7 +370,7 @@ export default function StockSummaryPage() {
             <tbody className="divide-y divide-slate-100">
               {stockList.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="p-8 text-center text-slate-400 font-semibold">
+                  <td colSpan={10} className="p-8 text-center text-slate-400 font-semibold">
                     No items found matching the selected filters.
                   </td>
                 </tr>
@@ -406,11 +397,9 @@ export default function StockSummaryPage() {
                       </td>
                       <td className="p-3.5 text-slate-600">{item.category}</td>
                       <td className="p-3.5 text-slate-700 font-medium">{item.warehouseName}</td>
-                      <td className="p-3.5 text-center font-bold text-slate-700">{item.onHandQty}</td>
-                      <td className="p-3.5 text-center font-bold text-indigo-600">{item.reservedQty}</td>
                       <td className="p-3.5 text-center">
                         <span className={`font-black text-sm ${isOut ? "text-red-700" : isLow ? "text-amber-800" : "text-slate-900"}`}>
-                          {item.availableQty}
+                          {item.onHandQty}
                         </span>
                         <span className="text-[10px] text-slate-400 ml-1">{item.uom}</span>
                       </td>

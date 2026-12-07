@@ -688,73 +688,110 @@ export default function BOMManagementPage() {
       </div>
 
       {/* Assembly Product Specification Details */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">BOM Number *</label>
-          <input
-            type="text"
-            required
-            value={bomForm.bomNumber}
-            onChange={(e) => setBomForm({ ...bomForm, bomNumber: e.target.value })}
-            className="w-full px-3 py-2 border rounded-xl text-xs font-mono uppercase bg-slate-50 font-bold text-blue-700"
-          />
-        </div>
+      <div className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-5 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              BOM Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={bomForm.bomNumber}
+              onChange={(e) => setBomForm({ ...bomForm, bomNumber: e.target.value })}
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono uppercase font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">Finished Product *</label>
-          <select
-            value={bomForm.finishedProductSku}
-            onChange={(e) => {
-              const p = products.find((prod) => prod.sku === e.target.value);
-              if (p) {
-                setBomForm({
-                  ...bomForm,
-                  finishedProductSku: p.sku,
-                  finishedProductName: p.name,
-                  name: `${p.name} Assembly`,
-                  category: p.category || "Barriers & Access Hardware"
-                });
-              }
-            }}
-            className="w-full px-3 py-2 border rounded-xl text-xs font-semibold bg-white"
-          >
-            {products
-              .filter((p) => p.itemType === "finished_product" || true)
-              .map((p) => (
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Finished Product <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={bomForm.finishedProductSku}
+              onChange={(e) => {
+                const p = products.find((prod) => prod.sku === e.target.value);
+                if (p) {
+                  setBomForm({
+                    ...bomForm,
+                    finishedProductSku: p.sku,
+                    finishedProductName: p.name,
+                    name: `${p.name} Assembly`,
+                    category: p.category || "Barriers & Access Hardware"
+                  });
+                }
+              }}
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            >
+              <option value="">Select finished product...</option>
+              {products.map((p) => (
                 <option key={p.id} value={p.sku}>
                   {p.name} ({p.sku})
                 </option>
               ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-700 mb-1">BOM Recipe Title *</label>
-          <input
-            type="text"
-            required
-            value={bomForm.name}
-            onChange={(e) => setBomForm({ ...bomForm, name: e.target.value })}
-            placeholder="e.g. Automatic Boom Barrier Assembly"
-            className="w-full px-3 py-2 border rounded-xl text-xs font-semibold"
-          />
+            </select>
+          </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
-          <select
-            value={bomForm.category}
-            onChange={(e) => setBomForm({ ...bomForm, category: e.target.value })}
-            className="w-full px-3 py-2 border rounded-xl text-xs font-medium bg-white"
-          >
-            {categoryOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="md:col-span-2">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              BOM Recipe Title <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={bomForm.name}
+              onChange={(e) => setBomForm({ ...bomForm, name: e.target.value })}
+              placeholder="e.g. Automatic Boom Barrier Assembly"
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Category
+            </label>
+            <select
+              value={bomForm.category}
+              onChange={(e) => setBomForm({ ...bomForm, category: e.target.value })}
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            >
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Labor Cost (₹ / Unit)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={bomForm.laborCost}
+              onChange={(e) => setBomForm({ ...bomForm, laborCost: Number(e.target.value) })}
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              Assembly Notes & Work Instructions
+            </label>
+            <input
+              type="text"
+              value={bomForm.notes}
+              onChange={(e) => setBomForm({ ...bomForm, notes: e.target.value })}
+              placeholder="e.g. Standard 4M barrier wiring with loop detector calibration."
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </div>
         </div>
       </div>
 
@@ -930,37 +967,8 @@ export default function BOMManagementPage() {
         </div>
       </div>
 
-      {/* Direct Labor Cost & Notes */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">
-            Direct Assembly & Labor Cost (₹ / Unit)
-          </label>
-          <input
-            type="number"
-            min="0"
-            value={bomForm.laborCost}
-            onChange={(e) => setBomForm({ ...bomForm, laborCost: Number(e.target.value) })}
-            className="w-full px-3 py-2 border rounded-xl text-xs font-mono font-bold"
-          />
-        </div>
-
-        <div className="md:col-span-2">
-          <label className="block text-xs font-bold text-slate-700 mb-1">
-            Assembly Notes & Work Instructions
-          </label>
-          <input
-            type="text"
-            value={bomForm.notes}
-            onChange={(e) => setBomForm({ ...bomForm, notes: e.target.value })}
-            placeholder="e.g. Standard 4M barrier wiring with loop detector calibration."
-            className="w-full px-3 py-2 border rounded-xl text-xs"
-          />
-        </div>
-      </div>
-
       {/* Form Action Buttons */}
-      <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+      <div className="flex items-center justify-between pt-4 border-t border-slate-100">
         <button
           type="button"
           onClick={() => {
@@ -970,13 +978,13 @@ export default function BOMManagementPage() {
               navigate("/inventory/bom");
             }
           }}
-          className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+          className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
         >
           Cancel
         </button>
         <button
           type="submit"
-          className="px-6 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition transform hover:scale-105 active:scale-95 cursor-pointer"
+          className="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition cursor-pointer"
         >
           {editingBomId ? "Update BOM Recipe" : "Save & Register BOM"}
         </button>
@@ -1496,26 +1504,29 @@ export default function BOMManagementPage() {
          CREATE / EDIT MODAL (Triggered from Top "+ Create New BOM" or Edit button)
          ══════════════════════════════════════════════════════════════════════ */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 animate-fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full p-6 animate-scale-up max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full animate-scale-up flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {editingBomId ? "Edit Bill of Materials (BOM)" : "Create New Bill of Materials (BOM)"}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-[11px] text-slate-500">
                   Configure finished parking model and assembly formula details
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 transition cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {renderBOMForm()}
+            <div className="p-6 overflow-y-auto flex-1">
+              {renderBOMForm()}
+            </div>
           </div>
         </div>
       )}

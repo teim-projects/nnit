@@ -1,0 +1,22 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "NNIT Car Parking Systems Pvt. Ltd.",
+    "identifier": "did:web:chronolms.com",
+    "documentationUrl": "https://chronolms.com/llms.txt"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:chronolms.com:webmcp:nnit-crm-auth",
+      "displayName": "NNIT CRM Authentication & Navigation",
+      "type": "application/mcp-server-card+json",
+      "url": "https://chronolms.com/login",
+      "description": "Client-side WebMCP tools for signing into NNIT Car Parking CRM, requesting password resets, and navigating between public portal pages.",
+      "representativeQueries": [
+        "Sign into NNIT Car Parking CRM",
+        "Request a password reset for my NNIT account",
+        "Navigate to NNIT account registration page"
+      ]
+    }
+  ]
+}

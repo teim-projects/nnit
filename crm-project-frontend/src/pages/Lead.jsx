@@ -122,7 +122,7 @@ export default function Lead() {
 
 
   // =========================================================
-  //  useEffect: Fetch Staff Data for Filters (Conditional Fetch)
+  // useEffect: Fetch Staff Data for Filters (Conditional Fetch)
   // =========================================================
   useEffect(() => {
     // ✅ Only fetch if token exists AND user role is NOT sales
@@ -377,6 +377,38 @@ export default function Lead() {
     setAppliedFilters(prev => ({ ...prev, ...filters }));
   }, []);
 
+  const handleUploadCadModal = useCallback(async (row) => {
+    const { value: file } = await Swal.fire({
+      title: row?.cad_file ? "Replace CAD Design" : "Upload CAD Design",
+      input: "file",
+      inputAttributes: {
+        accept: ".dwg,.dxf,.pdf,.png,.jpg,.jpeg",
+        "aria-label": "Upload CAD file",
+      },
+      showCancelButton: true,
+      confirmButtonText: "Upload",
+    });
+    if (!file) return;
+    try {
+      const formData = new FormData();
+      formData.append("cad_file", file);
+      formData.append("cad_file_name", file.name);
+      const resp = await fetch(`${API_URL}${row.id}/`, {
+        method: "PATCH",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => "");
+        throw new Error(`${resp.status} ${resp.statusText} — ${text}`);
+      }
+      Swal.fire({ icon: "success", text: "CAD file uploaded", timer: 1200, showConfirmButton: false });
+      fetchData(currentPage);
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "Upload failed", text: err.message || String(err) });
+    }
+  }, [API_URL, token, fetchData, currentPage]);
+
   const handleDelete = async (id) => {
     const res = await Swal.fire({
       title: "Delete Lead?",
@@ -401,14 +433,6 @@ export default function Lead() {
     } catch (err) {
       Swal.fire({ icon: "error", title: "Delete failed", text: err.message || String(err) });
     }
-  };
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "-";
-    const d = new Date(dateStr);
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const year = d.getFullYear();
-    return `${day}-${month}-${year}`;
   };
 
   const getRowClassName = (lead) => {

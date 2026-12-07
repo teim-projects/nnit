@@ -9,9 +9,11 @@ export function logoutUser(redirect = true) {
   localStorage.removeItem("user_role");
   localStorage.removeItem("user_name");
   localStorage.removeItem("user_email");
+  localStorage.removeItem("user_mobile");
   localStorage.removeItem("user_first_name");
   localStorage.removeItem("user_last_name");
   localStorage.removeItem("user_id");
+  localStorage.removeItem("user_is_superuser");
   
   // Dispatch custom event so App and Navbar react immediately
   window.dispatchEvent(new Event("authChange"));

@@ -5,11 +5,6 @@ import { MdRemoveRedEye, MdDownload, MdEdit, MdDelete, MdEmail, MdHistory } from
 import SendEmailModal from "../SendEmailModal";
 
 const BASE_API = import.meta.env.VITE_BASE_API_URL;
-console.log("InvoiceList BASE_API =", BASE_API);
-
-if (!BASE_API) {
-  console.error("InvoiceList: VITE_BASE_API_URL is not defined!");
-}
 
 const api = axios.create({
   baseURL: `${BASE_API}/`,
@@ -34,6 +29,8 @@ api.interceptors.request.use((config) => {
 const InvoiceList = forwardRef(({ onAdd, onEdit, filters = {}, canCreate = true, canEdit = true, canDelete = true }, ref) => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailModalData, setEmailModalData] = useState({});
 
   // ─── Build query string from filters ───────────────────────────────────────
   const buildParams = useCallback((f = {}) => {

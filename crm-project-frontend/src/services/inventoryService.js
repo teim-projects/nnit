@@ -160,6 +160,7 @@ function mapProduct(p) {
     gstRate: Number(p.gst_rate ?? 18),
     minStock: Number(p.min_stock_level) || 5,
     reorderQty: Number(p.reorder_quantity) || 10,
+    hsnCode: p.hsn_code || "",
     barcode: p.barcode || "",
     description: p.description || "",
     stocks,
@@ -176,6 +177,7 @@ function mapVendor(v) {
     name: v.name,
     code: v.code,
     gstin: v.gstin || "",
+    pan: v.pan || "",
     contactPerson: v.contact_person || "",
     email: v.email || "",
     phone: v.phone || "",
@@ -183,6 +185,7 @@ function mapVendor(v) {
     city: v.city || "",
     state: v.state || "Maharashtra",
     paymentTerms: v.payment_terms || "Net 30 Days",
+    creditDays: Number(v.credit_days ?? 30),
     rating: Number(v.rating ?? 4.5),
     status: v.is_active === false ? "Inactive" : "Active"
   };
@@ -203,6 +206,7 @@ function mapRequisition(mr) {
     requiredDate: mr.required_date || "",
     priority: MR_PRIORITY_TO_UI[mr.priority] || mr.priority || "Medium",
     status: MR_STATUS_TO_UI[mr.status] || mr.status || "Pending",
+    totalValue: Number(mr.total_value) || 0,
     purpose: mr.purpose || "",
     items: (mr.items || []).map((it) => ({
       id: it.id,
@@ -211,6 +215,8 @@ function mapRequisition(mr) {
       name: it.product_name || "",
       uom: it.uom || "NOS",
       qty: Number(it.quantity) || 0,
+      rate: Number(it.rate) || 0,
+      value: Number(it.value) || 0,
       notes: it.notes || ""
     }))
   };
@@ -296,17 +302,27 @@ function mapMTN(m) {
     sourceWarehouse: m.source_warehouse_name || "",
     destinationWarehouseId: m.destination_warehouse,
     destinationWarehouse: m.destination_warehouse_name || "",
+    issuedTo: m.issued_to || "",
+    department: m.department || "",
+    project: m.project || "",
+    site: m.site || "",
+    referenceDoc: m.reference_doc || "",
     purpose: m.purpose || "",
     approvedBy: m.approved_by || "",
     transferType: m.transfer_type || "mtn",
-    status: m.status === "in_transit" ? "In Transit" : m.status,
+    totalValue: Number(m.total_value) || 0,
+    stockPosted: Boolean(m.stock_posted),
+    status: m.status === "draft" ? "Draft" : m.status === "in_transit" ? "In Transit" : m.status,
     notes: m.notes || "",
     items: (m.items || []).map((it) => ({
       id: it.id,
       product: it.product,
       sku: it.product_sku || "",
       name: it.product_name || "",
-      qty: Number(it.quantity) || 0
+      uom: it.uom || "NOS",
+      qty: Number(it.quantity) || 0,
+      rate: Number(it.rate) || 0,
+      value: Number(it.value) || 0
     }))
   };
 }
@@ -322,14 +338,19 @@ function mapDC(d) {
     dispatchWarehouse: d.dispatch_warehouse_name || "",
     vehicleNumber: d.vehicle_number || "",
     transporter: d.transporter || "",
-    status: d.status === "dispatched" ? "Dispatched" : d.status,
+    totalValue: Number(d.total_value) || 0,
+    stockPosted: Boolean(d.stock_posted),
+    status: d.status === "draft" ? "Draft" : d.status === "dispatched" ? "Dispatched" : d.status,
     notes: d.notes || "",
     items: (d.items || []).map((it) => ({
       id: it.id,
       product: it.product,
       sku: it.product_sku || "",
       name: it.product_name || "",
-      qty: Number(it.quantity) || 0
+      uom: it.uom || "NOS",
+      qty: Number(it.quantity) || 0,
+      rate: Number(it.rate) || 0,
+      value: Number(it.value) || 0
     }))
   };
 }
@@ -343,14 +364,19 @@ function mapMaterialReturn(r) {
     receivingWarehouseId: r.receiving_warehouse,
     receivingWarehouse: r.receiving_warehouse_name || "",
     reason: r.reason || "",
-    status: r.status === "received" ? "Restocked" : r.status,
+    totalValue: Number(r.total_value) || 0,
+    stockPosted: Boolean(r.stock_posted),
+    status: r.status === "draft" ? "Draft" : r.status === "received" ? "Restocked" : r.status,
     notes: r.notes || "",
     items: (r.items || []).map((it) => ({
       id: it.id,
       product: it.product,
       sku: it.product_sku || "",
       name: it.product_name || "",
-      qty: Number(it.quantity) || 0
+      uom: it.uom || "NOS",
+      qty: Number(it.quantity) || 0,
+      rate: Number(it.rate) || 0,
+      value: Number(it.value) || 0
     }))
   };
 }
@@ -365,14 +391,18 @@ function mapStockAdjustment(a) {
     adjustmentType: a.adjustment_type || "Physical Audit Reconciliation",
     reason: a.reason || "",
     adjustedBy: a.adjusted_by || "",
+    totalValue: Number(a.total_value) || 0,
     items: (a.items || []).map((it) => ({
       id: it.id,
       product: it.product,
       sku: it.product_sku || "",
       name: it.product_name || "",
+      uom: it.uom || "NOS",
       systemQty: Number(it.system_quantity) || 0,
       physicalQty: Number(it.physical_quantity) || 0,
       diff: Number(it.difference_quantity) || 0,
+      rate: Number(it.rate) || 0,
+      value: Number(it.value) || 0,
       reason: it.reason || ""
     }))
   };
@@ -569,6 +599,7 @@ export const InventoryService = {
       gst_rate: Number(prod.gstRate ?? 18),
       min_stock_level: Number(prod.minStock) || 5,
       reorder_quantity: Number(prod.reorderQty) || 10,
+      hsn_code: prod.hsnCode || "",
       barcode: prod.barcode || "",
       description: prod.description || "",
       is_active: prod.status !== "Inactive"
@@ -595,6 +626,7 @@ export const InventoryService = {
       name: ven.name,
       code: ven.code,
       gstin: ven.gstin || "",
+      pan: ven.pan || "",
       contact_person: ven.contactPerson || "",
       email: ven.email || "",
       phone: ven.phone || "",
@@ -602,6 +634,7 @@ export const InventoryService = {
       city: ven.city || "",
       state: ven.state || "Maharashtra",
       payment_terms: ven.paymentTerms || "Net 30 Days",
+      credit_days: Number(ven.creditDays ?? 30),
       rating: Number(ven.rating ?? 4.5),
       is_active: ven.status !== "Inactive"
     };
@@ -638,14 +671,21 @@ export const InventoryService = {
       required_date: toDateOrNull(mr.requiredDate),
       priority: String(mr.priority || "medium").toLowerCase(),
       status: MR_STATUS_TO_API[mr.status] || String(mr.status || "pending").toLowerCase(),
+      total_value: Number(mr.totalValue) || 0,
       purpose: mr.purpose || "",
-      items_payload: (mr.items || []).map((it) => ({
-        product: toIdOrNull(it.product),
-        sku: it.sku,
-        uom: it.uom || "NOS",
-        quantity: Number(it.qty ?? it.quantity ?? 1),
-        notes: it.notes || ""
-      }))
+      items_payload: (mr.items || []).map((it) => {
+        const qty = Number(it.qty ?? it.quantity ?? 1);
+        const rate = Number(it.rate ?? 0);
+        return {
+          product: toIdOrNull(it.product),
+          sku: it.sku,
+          uom: it.uom || "NOS",
+          quantity: qty,
+          rate,
+          value: Number(it.value ?? (qty * rate)),
+          notes: it.notes || ""
+        };
+      })
     };
     if (mr.id) {
       await api.patch(`/material-requisitions/${mr.id}/`, payload);
@@ -771,21 +811,38 @@ export const InventoryService = {
   },
   saveMTN: async (mtn) => {
     const srcId = await resolveWarehouseId(mtn.sourceWarehouseId ?? mtn.sourceWarehouse);
-    const dstId = await resolveWarehouseId(mtn.destinationWarehouseId ?? mtn.destinationWarehouse);
+    const dstId =
+      mtn.destinationWarehouseId || mtn.destinationWarehouse
+        ? await resolveWarehouseId(mtn.destinationWarehouseId ?? mtn.destinationWarehouse)
+        : null;
+    const isDraft = mtn.status === "Draft" || mtn.status === "draft";
     const payload = {
       date: toDateOrNull(mtn.date) || new Date().toISOString().split("T")[0],
       source_warehouse: srcId,
       destination_warehouse: dstId,
+      issued_to: mtn.issuedTo || "",
+      department: mtn.department || "",
+      project: mtn.project || "",
+      site: mtn.site || "",
+      reference_doc: mtn.referenceDoc || "",
       purpose: mtn.purpose || "",
       approved_by: mtn.approvedBy || "",
       transfer_type: mtn.transferType || "mtn",
-      status: mtn.status || "In Transit",
+      total_value: Number(mtn.totalValue) || 0,
+      status: isDraft ? "draft" : mtn.status || "Posted",
       notes: mtn.notes || "",
-      items_payload: (mtn.items || []).map((it) => ({
-        product: toIdOrNull(it.product),
-        sku: it.sku,
-        quantity: Number(it.qty ?? it.quantity ?? 1)
-      }))
+      items_payload: (mtn.items || []).map((it) => {
+        const qty = Number(it.qty ?? it.quantity ?? 1);
+        const rate = Number(it.rate ?? 0);
+        return {
+          product: toIdOrNull(it.product),
+          sku: it.sku,
+          uom: it.uom || "NOS",
+          quantity: qty,
+          rate,
+          value: Number(it.value ?? (qty * rate))
+        };
+      })
     };
     if (mtn.id) {
       await api.patch(`/mtn/${mtn.id}/`, payload);
@@ -809,6 +866,7 @@ export const InventoryService = {
   },
   saveDeliveryChallan: async (dc) => {
     const whId = await resolveWarehouseId(dc.dispatchWarehouseId ?? dc.dispatchWarehouse);
+    const isDraft = dc.status === "Draft" || dc.status === "draft";
     const payload = {
       dispatch_date: toDateOrNull(dc.dispatchDate) || new Date().toISOString().split("T")[0],
       customer_name: dc.customerName || "",
@@ -816,13 +874,21 @@ export const InventoryService = {
       dispatch_warehouse: whId,
       vehicle_number: dc.vehicleNumber || "",
       transporter: dc.transporter || "",
-      status: dc.status || "Dispatched",
+      total_value: Number(dc.totalValue) || 0,
+      status: isDraft ? "draft" : dc.status || "Dispatched",
       notes: dc.notes || "",
-      items_payload: (dc.items || []).map((it) => ({
-        product: toIdOrNull(it.product),
-        sku: it.sku,
-        quantity: Number(it.qty ?? it.quantity ?? 1)
-      }))
+      items_payload: (dc.items || []).map((it) => {
+        const qty = Number(it.qty ?? it.quantity ?? 1);
+        const rate = Number(it.rate ?? 0);
+        return {
+          product: toIdOrNull(it.product),
+          sku: it.sku,
+          uom: it.uom || "NOS",
+          quantity: qty,
+          rate,
+          value: Number(it.value ?? (qty * rate))
+        };
+      })
     };
     if (dc.id) {
       await api.patch(`/delivery-challans/${dc.id}/`, payload);
@@ -846,18 +912,27 @@ export const InventoryService = {
   },
   saveMaterialReturn: async (mr) => {
     const whId = await resolveWarehouseId(mr.receivingWarehouseId ?? mr.receivingWarehouse);
+    const isDraft = mr.status === "Draft" || mr.status === "draft";
     const payload = {
       return_date: toDateOrNull(mr.returnDate) || new Date().toISOString().split("T")[0],
       source_description: mr.sourceDescription || "",
       receiving_warehouse: whId,
       reason: mr.reason || "",
-      status: mr.status || "Restocked",
+      total_value: Number(mr.totalValue) || 0,
+      status: isDraft ? "draft" : mr.status || "Restocked",
       notes: mr.notes || "",
-      items_payload: (mr.items || []).map((it) => ({
-        product: toIdOrNull(it.product),
-        sku: it.sku,
-        quantity: Number(it.qty ?? it.quantity ?? 1)
-      }))
+      items_payload: (mr.items || []).map((it) => {
+        const qty = Number(it.qty ?? it.quantity ?? 1);
+        const rate = Number(it.rate ?? 0);
+        return {
+          product: toIdOrNull(it.product),
+          sku: it.sku,
+          uom: it.uom || "NOS",
+          quantity: qty,
+          rate,
+          value: Number(it.value ?? (qty * rate))
+        };
+      })
     };
     if (mr.id) {
       await api.patch(`/material-returns/${mr.id}/`, payload);
@@ -887,14 +962,22 @@ export const InventoryService = {
       adjustment_type: adj.adjustmentType || "audit",
       reason: adj.reason || "",
       adjusted_by: adj.adjustedBy || "",
-      items_payload: (adj.items || []).map((it) => ({
-        product: toIdOrNull(it.product),
-        sku: it.sku,
-        system_quantity: Number(it.systemQty ?? it.system_quantity ?? 0),
-        physical_quantity: Number(it.physicalQty ?? it.physical_quantity ?? 0),
-        difference_quantity: Number(it.diff ?? it.difference_quantity ?? 0),
-        reason: it.reason || ""
-      }))
+      total_value: Number(adj.totalValue) || 0,
+      items_payload: (adj.items || []).map((it) => {
+        const diff = Number(it.diff ?? it.difference_quantity ?? 0);
+        const rate = Number(it.rate ?? 0);
+        return {
+          product: toIdOrNull(it.product),
+          sku: it.sku,
+          uom: it.uom || "NOS",
+          system_quantity: Number(it.systemQty ?? it.system_quantity ?? 0),
+          physical_quantity: Number(it.physicalQty ?? it.physical_quantity ?? 0),
+          difference_quantity: diff,
+          rate,
+          value: Number(it.value ?? (diff * rate)),
+          reason: it.reason || ""
+        };
+      })
     };
     if (adj.id) {
       await api.patch(`/stock-adjustments/${adj.id}/`, payload);
@@ -965,13 +1048,12 @@ export const InventoryService = {
       let availableQty = 0;
       if (prod && prod.stocks) {
         if (warehouseId) {
-          const onHand = Number(prod.stocks[warehouseId]) || 0;
-          const res = Number(prod.reserved?.[warehouseId]) || 0;
-          availableQty = Math.max(0, onHand - res);
+          availableQty = Math.max(0, Number(prod.stocks[warehouseId]) || 0);
         } else {
-          const totalOnHand = Object.values(prod.stocks).reduce((sum, v) => sum + (Number(v) || 0), 0);
-          const totalRes = prod.reserved ? Object.values(prod.reserved).reduce((sum, v) => sum + (Number(v) || 0), 0) : 0;
-          availableQty = Math.max(0, totalOnHand - totalRes);
+          availableQty = Math.max(
+            0,
+            Object.values(prod.stocks).reduce((sum, v) => sum + (Number(v) || 0), 0)
+          );
         }
       }
 
@@ -1052,13 +1134,12 @@ export const InventoryService = {
 
       if (warehouseId === "all") {
         const totalOnHand = Object.values(p.stocks || {}).reduce((s, v) => s + (Number(v) || 0), 0);
-        const totalReserved = Object.values(p.reserved || {}).reduce((s, v) => s + (Number(v) || 0), 0);
-        const available = Math.max(0, totalOnHand - totalReserved);
+        const closing = Math.max(0, totalOnHand);
         const reorder = Number(p.minStock) || 5;
 
         let status = "In Stock";
-        if (available <= 0) status = "Out of Stock";
-        else if (available <= reorder) status = "Low Stock";
+        if (closing <= 0) status = "Out of Stock";
+        else if (closing <= reorder) status = "Low Stock";
         if (statusFilter !== "all" && status !== statusFilter) return;
 
         list.push({
@@ -1073,23 +1154,20 @@ export const InventoryService = {
           costPrice: p.costPrice,
           sellingPrice: p.sellingPrice,
           warehouseName: "All Warehouses",
-          onHandQty: totalOnHand,
-          reservedQty: totalReserved,
-          availableQty: available,
+          onHandQty: closing,
+          availableQty: closing,
           minStock: reorder,
           status,
-          totalValuation: available * p.costPrice
+          totalValuation: closing * p.costPrice
         });
       } else {
         const wh = warehouses.find((w) => String(w.id) === String(warehouseId));
-        const onHand = Number(p.stocks?.[warehouseId]) || 0;
-        const res = Number(p.reserved?.[warehouseId]) || 0;
-        const available = Math.max(0, onHand - res);
+        const closing = Math.max(0, Number(p.stocks?.[warehouseId]) || 0);
         const reorder = Number(p.minStock) || 5;
 
         let status = "In Stock";
-        if (available <= 0) status = "Out of Stock";
-        else if (available <= reorder) status = "Low Stock";
+        if (closing <= 0) status = "Out of Stock";
+        else if (closing <= reorder) status = "Low Stock";
         if (statusFilter !== "all" && status !== statusFilter) return;
 
         list.push({
@@ -1104,12 +1182,11 @@ export const InventoryService = {
           costPrice: p.costPrice,
           sellingPrice: p.sellingPrice,
           warehouseName: wh ? wh.name : `Warehouse #${warehouseId}`,
-          onHandQty: onHand,
-          reservedQty: res,
-          availableQty: available,
+          onHandQty: closing,
+          availableQty: closing,
           minStock: reorder,
           status,
-          totalValuation: available * p.costPrice
+          totalValuation: closing * p.costPrice
         });
       }
     });
@@ -1127,15 +1204,12 @@ export const InventoryService = {
         const opening = Number(r.opening_quantity) || 0;
         const receipt = Number(r.receipt_quantity) || 0;
         const sent = Number(r.sent_quantity) || 0;
-        const approved = Number(r.approved_quantity) || 0;
-        const reserved = Number(r.allocated_quantity) || 0;
-        const closing = Number(r.on_hand_quantity ?? (opening + receipt - sent));
-        const available = Number(r.available_quantity ?? Math.max(0, closing - reserved));
+        const closing = Math.max(0, Number(r.on_hand_quantity ?? (opening + receipt - sent)));
         const minStock = Number(r.min_stock_level) || 5;
 
         let status = "In Stock";
-        if (available <= 0) status = "Out of Stock";
-        else if (available <= minStock) status = "Low Stock";
+        if (closing <= 0) status = "Out of Stock";
+        else if (closing <= minStock) status = "Low Stock";
 
         return {
           id: r.id,
@@ -1148,10 +1222,7 @@ export const InventoryService = {
           opening,
           receipt,
           sent,
-          approved,
-          reserved,
           closing,
-          available,
           minStock,
           date: r.last_updated ? String(r.last_updated).split("T")[0] : "",
           status
@@ -1177,14 +1248,12 @@ export const InventoryService = {
       .map((r, idx) => ({ ...r, sr: idx + 1 }));
   },
 
-  adjustStockMovement: async (sku, { opening, receiptDelta, sentDelta, approvedDelta, reservedDelta, warehouseId }) => {
+  adjustStockMovement: async (sku, { opening, receiptDelta, sentDelta, warehouseId }) => {
     await api.post("/stock/adjust/", {
       sku,
       opening,
       receiptDelta,
       sentDelta,
-      approvedDelta,
-      reservedDelta,
       warehouseId
     });
     return InventoryService.getStockRecords();

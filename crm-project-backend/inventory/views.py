@@ -91,11 +91,7 @@ class WarehouseStockViewSet(BaseInventoryViewSet):
             set_opening=request.data.get('opening'),
             receipt_delta=request.data.get('receiptDelta') or 0,
             sent_delta=request.data.get('sentDelta') or 0,
-            reserved_delta=request.data.get('reservedDelta') or 0,
         )
-        if request.data.get('approvedDelta'):
-            stock.approved_quantity = Decimal(str(stock.approved_quantity)) + Decimal(str(request.data.get('approvedDelta')))
-            stock.save()
 
         return Response(WarehouseStockSerializer(stock).data)
 
