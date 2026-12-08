@@ -316,11 +316,64 @@ class LeadViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(lead, context={'request': request})
         return Response(serializer.data)
 
+    @staticmethod
+    def _design_request_q():
+        return (
+            Q(is_sent=True) |
+            Q(is_received=True) |
+            (Q(cad_file__isnull=False) & ~Q(cad_file='')) |
+            (Q(cad_file_name__isnull=False) & ~Q(cad_file_name='')) |
+            (Q(customer_layout__isnull=False) & ~Q(customer_layout='')) |
+            (Q(customer_layout_url__isnull=False) & ~Q(customer_layout_url=''))
+        )
+
+    @action(detail=False, methods=['get'], url_path='design-requests', permission_classes=[IsAuthenticated])
+    def design_requests(self, request):
+        """
+        Return ALL sent/completed design requests (including old completed ones)
+        with prefetched relations and without pagination cut-off.
+        """
+        user = request.user
+        role = getattr(user, 'role', None)
+        role_name = (getattr(role, 'name', '') or '').lower()
+        is_privileged = user.is_superuser or role_name in ('admin', 'superadmin', 'sub-admin', 'designer')
+
+        if not is_privileged and role:
+            perms = role.get_permissions()
+            has_any_design_perm = any(
+                isinstance(perms.get(k), dict) and (
+                    perms[k].get('can_view') in (True, 1, 'true', 'True')
+                )
+                for k in ('design_drawings', 'designer_queue', 'designer_send', 'leads')
+            )
+            if not has_any_design_perm:
+                return Response({'detail': 'Permission denied.'}, status=status.HTTP_403_FORBIDDEN)
+
+        qs = (
+            lead_management.objects
+            .select_related('customer', 'assign_to', 'assign_to__role', 'creatd_by', 'creatd_by__role')
+            .prefetch_related('followups', 'followups__created_by', 'followups__faq_answers', 'followups__faq_answers__faq')
+            .filter(self._design_request_q())
+            .order_by('-updated_at', '-created_at', '-id')
+        )
+
+        if not is_privileged and role_name == 'sales':
+            qs = qs.filter(Q(assign_to=user) | Q(creatd_by=user))
+
+        serializer = self.get_serializer(qs, many=True, context={'request': request})
+        return Response(serializer.data)
+
     def get_queryset(self):
         user = self.request.user
         today = timezone.localdate()
 
-        queryset = lead_management.objects.all().order_by("-created_at", "-id")
+        queryset = (
+            lead_management.objects
+            .select_related('customer', 'assign_to', 'assign_to__role', 'creatd_by', 'creatd_by__role')
+            .prefetch_related('followups', 'followups__created_by', 'followups__faq_answers', 'followups__faq_answers__faq')
+            .all()
+            .order_by("-created_at", "-id")
+        )
 
         role_name = getattr(getattr(user, 'role', None), 'name', '').lower()
         if role_name == "sales":
@@ -328,9 +381,14 @@ class LeadViewSet(viewsets.ModelViewSet):
         elif role_name == "designer":
             queryset = queryset.filter(
                 Q(is_sent=True) |
+                Q(is_received=True) |
                 Q(requirements_details__isnull=False) |
                 Q(company_name__isnull=False)
             )
+
+        design_only = self.request.query_params.get("design_only") or self.request.query_params.get("is_sent")
+        if str(design_only).lower() in ("true", "1", "yes"):
+            queryset = queryset.filter(self._design_request_q())
 
         lead_source = self.request.query_params.get("lead_source")
         if lead_source:

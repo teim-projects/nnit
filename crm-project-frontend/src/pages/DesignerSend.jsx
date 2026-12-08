@@ -5,8 +5,13 @@ import AddDesignerSendModal from "../components/designer/AddDesignerSendModal";
 import DesignerSlipModal from "../components/designer/DesignerSlipModal";
 import SalesRevisionModal from "../components/designer/SalesRevisionModal";
 import DesignVersionHistoryModal from "../components/designer/DesignVersionHistoryModal";
-import { getCurrentUserDisplayName, healDesignRequests, isRequestOwnedByUser, isSameDesignRequest } from "../utils/auth";
+import { getCurrentUserDisplayName, getStoredToken, isRequestOwnedByUser, isSameDesignRequest } from "../utils/auth";
 import { safeSaveDesignRequests } from "../utils/designFileStorage";
+import {
+  fetchDesignLeadsFromBackend,
+  mergeDesignRequests,
+  readLocalDesignRequests
+} from "../utils/designRequestSync";
 import { useUserRole } from "../hooks/useAuth";
 import { MdAdd, MdRemoveRedEye, MdEdit, MdDelete, MdFileDownload } from "react-icons/md";
 import { FiSend, FiClock, FiCheckCircle, FiSearch, FiPrinter, FiPaperclip, FiRepeat, FiLayers } from "react-icons/fi";
@@ -15,12 +20,17 @@ import Swal from "sweetalert2";
 
 export default function DesignerSend() {
   const BASE_API = import.meta.env.VITE_BASE_API_URL || "";
-  const token = localStorage.getItem("access") || "";
+  const token = getStoredToken();
 
   // User role & identity for strict ownership filtering
   const { userRole, userData, userName, isSuperUser } = useUserRole(BASE_API);
   const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").toLowerCase();
-  const isSuper = isSuperUser || activeRole === "admin" || activeRole === "superadmin";
+  const isSuper =
+    isSuperUser ||
+    localStorage.getItem("user_is_superuser") === "true" ||
+    activeRole === "admin" ||
+    activeRole === "superadmin" ||
+    activeRole === "sub-admin";
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -43,123 +53,32 @@ export default function DesignerSend() {
   const fetchRequests = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Read locally stored design requests
-      const local = JSON.parse(localStorage.getItem("nnit_design_requests") || "[]");
-
-      // 2. Fetch backend leads with is_sent=true
-      let backendLeads = [];
-      if (BASE_API) {
-        try {
-          const headers = token ? { Authorization: `Bearer ${token}` } : {};
-          const res = await fetch(`${BASE_API.replace(/\/$/, "")}/lead/lead/?page_size=500`, { headers });
-          if (res.ok) {
-            const data = await res.json();
-            const list = Array.isArray(data) ? data : data.results || [];
-            backendLeads = list.filter((l) => l.is_sent === true || l.is_sent === 1 || l.cad_file || l.customer_layout);
-          }
-        } catch (apiErr) {
-          console.warn("Backend fetch failed, relying on local requests:", apiErr);
-        }
-      }
-
-      // 3. Map backend leads to standard Designer Request format
-      const mappedBackend = backendLeads.map((l) => {
-        const coName = l.company_name || l.customer_name || l.customer?.name || "Client";
-        const contactPerson = l.contact_person_name || l.customer_name || "Contact";
-        const contactNumber = l.contact_person_number || l.customer_contact || l.customer?.contact_number || "—";
-        const req = l.site_requirement || l.requirements_details || "Standard Requirement";
-
-        const currentLoggedIn = getCurrentUserDisplayName();
-        const salesPerson =
-          l.assign_to_details?.full_name ||
-          l.assign_to_details?.first_name ||
-          l.creatd_by_details?.full_name ||
-          l.creatd_by_details?.first_name ||
-          l.assigned_to_details?.username ||
-          l.created_by_details?.full_name ||
-          currentLoggedIn ||
-          "Sales Person";
-        const sentDt = l.created_at ? new Date(l.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : (l.date || "Recent");
-
-        return {
-          id: `LEAD-${l.id}`,
-          reqNo: `DS-${l.id}`,
-          leadId: l.id,
-          salutation: coName.startsWith("M/s.") ? "M/s." : "M/s.",
-          clientCoName: coName.startsWith("M/s.") ? coName : `M/s. ${coName}`,
-          projectName: l.project_name || "Avdhut Residency",
-          projectAddress: l.site_location || l.project_adderess || l.customer_address || "—",
-          contactPersonSalutation: contactPerson.startsWith("MS.") ? "MS." : "MS.",
-          contactPerson: contactPerson.startsWith("MS.") || contactPerson.startsWith("Mr.") ? contactPerson : `MS. ${contactPerson}`,
-          contactNumber: contactNumber,
-          requirements: req,
-          quantity: "As per STD",
-          remark: l.remarks || "-",
-          customerLayoutName: l.customer_layout_name || (l.customer_layout ? "Customer Layout" : ""),
-          customerLayoutUrl: l.customer_layout || l.customer_layout_url || "",
-          drawingTitle: l.cad_file_name || "",
-          drawingUrl: l.cad_file || "",
-          salesPersonName: salesPerson,
-          salesPersonEmail: l.assign_to_details?.email || "",
-          status: l.cad_file ? "drawing_completed" : "pending_drawing",
-          is_sent: 1,
-          is_received: l.cad_file ? 1 : 0,
-          sentDate: sentDt,
-        };
+      const local = readLocalDesignRequests();
+      const { backendLeads } = await fetchDesignLeadsFromBackend({
+        baseApi: BASE_API,
+        token: getStoredToken(),
       });
-
-      // 4. Merge local and backend (local takes precedence for edited fields)
-      const currentLoggedIn = getCurrentUserDisplayName();
-      const mergedMap = new Map();
-      mappedBackend.forEach((item) => {
-        const bKey = (item.leadId && item.leadId !== "null" && item.leadId !== "undefined")
-          ? `lead-${item.leadId}`
-          : String(item.id || item.reqNo || "");
-        mergedMap.set(bKey, item);
+      const merged = mergeDesignRequests({
+        backendLeads,
+        localReqs: local,
+        currentRole: activeRole,
+        currentUserName: getCurrentUserDisplayName(),
       });
-      local.forEach((item) => {
-        const lKey = (item.leadId && item.leadId !== "null" && item.leadId !== "undefined")
-          ? `lead-${item.leadId}`
-          : String(item.id || item.reqNo || "");
-        const resolvedSales = (item.salesPersonName && item.salesPersonName !== "Sales Person")
-          ? item.salesPersonName
-          : (currentLoggedIn && currentLoggedIn !== "Sales Person" ? currentLoggedIn : (item.salesPersonName || "Sales Person"));
-        mergedMap.set(lKey, { ...mergedMap.get(lKey), ...item, salesPersonName: resolvedSales });
-      });
-
-      // If completely empty on first launch, add default sample from user's image so they see it instantly!
-      if (mergedMap.size === 0) {
-        const sampleRequest = {
-          id: "DS-101",
-          reqNo: "DS-101",
-          salutation: "M/s.",
-          clientCoName: "M/s. Shree Associate",
-          projectName: "Avdhut Residency",
-          projectAddress: "Guruwar peth",
-          contactPersonSalutation: "MS.",
-          contactPerson: "MS. Jigar Patel",
-          contactNumber: "9890907870",
-          requirements: "2DP101 STACK & 3DP304 STACK & CANTILEVER CP401",
-          quantity: "As per STD",
-          remark: "-",
-          customerLayoutName: "",
-          customerLayoutUrl: "",
-          status: "pending_drawing",
-          is_sent: 1,
-          is_received: 0,
-          sentDate: new Date().toLocaleDateString("en-IN"),
-        };
-        mergedMap.set("DS-101", sampleRequest);
-        localStorage.setItem("nnit_design_requests", JSON.stringify([sampleRequest]));
-      }
-
-      setRequests(Array.from(mergedMap.values()));
+      setRequests(merged);
     } catch (err) {
       console.error("Error fetching requests:", err);
+      setRequests(
+        mergeDesignRequests({
+          backendLeads: [],
+          localReqs: readLocalDesignRequests(),
+          currentRole: activeRole,
+          currentUserName: getCurrentUserDisplayName(),
+        })
+      );
     } finally {
       setLoading(false);
     }
-  }, [BASE_API, token]);
+  }, [BASE_API, activeRole]);
 
   useEffect(() => {
     fetchRequests();
@@ -187,6 +106,8 @@ export default function DesignerSend() {
     return accessibleRequests.filter((r) => {
       const matchSearch =
         !searchTerm.trim() ||
+        (r.reqNo || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (r.id || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
         (r.clientCoName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
         (r.projectName || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
         (r.contactPerson || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -195,8 +116,8 @@ export default function DesignerSend() {
 
       const matchStatus =
         statusFilter === "all" ||
-        (statusFilter === "pending" && r.status === "pending_drawing") ||
-        (statusFilter === "completed" && r.status === "drawing_completed");
+        (statusFilter === "pending" && (r.status === "pending_drawing" || r.status === "revision_requested")) ||
+        (statusFilter === "completed" && (r.status === "drawing_completed" || r.status === "attached_to_quotation"));
 
       return matchSearch && matchStatus;
     });
@@ -398,7 +319,11 @@ export default function DesignerSend() {
             </span>
           );
         }
-        const isDone = r.status === "drawing_completed" || r.drawingUrl || r.cad_file;
+        const isDone =
+          r.status === "drawing_completed" ||
+          r.status === "attached_to_quotation" ||
+          Boolean(r.drawingUrl) ||
+          Boolean(r.cad_file);
         return (
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
@@ -485,8 +410,12 @@ export default function DesignerSend() {
 
   // Stats
   const totalCount = accessibleRequests.length;
-  const pendingCount = accessibleRequests.filter((r) => r.status === "pending_drawing" && !r.drawingUrl).length;
-  const completedCount = accessibleRequests.filter((r) => r.status === "drawing_completed" || r.drawingUrl).length;
+  const pendingCount = accessibleRequests.filter(
+    (r) => (r.status === "pending_drawing" || r.status === "revision_requested") && !r.drawingUrl
+  ).length;
+  const completedCount = accessibleRequests.filter(
+    (r) => r.status === "drawing_completed" || r.status === "attached_to_quotation" || Boolean(r.drawingUrl)
+  ).length;
 
   return (
     <Base>

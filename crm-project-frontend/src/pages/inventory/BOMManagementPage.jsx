@@ -282,14 +282,14 @@ export default function BOMManagementPage() {
 
   const loadData = async () => {
     try {
-      const [bomList, prodList, whList] = await Promise.all([
+      const results = await Promise.allSettled([
         InventoryService.getBOMs(),
         InventoryService.getProducts(),
         InventoryService.getWarehouses()
       ]);
-      setBoms(bomList);
-      setProducts(prodList);
-      setWarehouses(whList);
+      if (results[0].status === "fulfilled") setBoms(results[0].value || []);
+      if (results[1].status === "fulfilled") setProducts(results[1].value || []);
+      if (results[2].status === "fulfilled") setWarehouses(results[2].value || []);
     } catch (err) {
       console.error("Failed to load BOM data:", err);
     }

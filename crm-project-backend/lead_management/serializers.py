@@ -242,10 +242,16 @@ class LeadSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "date", "creatd_by", "created_at", "updated_at", "is_converted", "converted_at"]
     
     def get_total_followups(self, obj):
+        if hasattr(obj, '_prefetched_objects_cache') and 'followups' in obj._prefetched_objects_cache:
+            return len(obj._prefetched_objects_cache['followups'])
         return obj.followups.count()
     
     def get_latest_followup(self, obj):
-        latest = obj.followups.first()
+        if hasattr(obj, '_prefetched_objects_cache') and 'followups' in obj._prefetched_objects_cache:
+            followups = obj._prefetched_objects_cache['followups']
+            latest = followups[0] if followups else None
+        else:
+            latest = obj.followups.first()
         if latest:
             return {
                 "id": latest.id,

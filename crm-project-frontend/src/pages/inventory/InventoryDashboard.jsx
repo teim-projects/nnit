@@ -47,7 +47,7 @@ export default function InventoryDashboard() {
   const loadData = async () => {
     setIsRefreshing(true);
     try {
-      const [tel, prodList, whList, poList, grnList, mrList, dcList] = await Promise.all([
+      const results = await Promise.allSettled([
         InventoryService.getTelemetry(),
         InventoryService.getProducts(),
         InventoryService.getWarehouses(),
@@ -56,13 +56,14 @@ export default function InventoryDashboard() {
         InventoryService.getRequisitions(),
         InventoryService.getDeliveryChallans()
       ]);
-      setTelemetry(tel);
-      setProducts(prodList);
-      setWarehouses(whList);
-      setPos(poList);
-      setGrns(grnList);
-      setRequisitions(mrList);
-      setChallans(dcList);
+      const val = (idx, fallback) => (results[idx]?.status === "fulfilled" ? results[idx].value : fallback);
+      setTelemetry(val(0, null));
+      setProducts(val(1, []));
+      setWarehouses(val(2, []));
+      setPos(val(3, []));
+      setGrns(val(4, []));
+      setRequisitions(val(5, []));
+      setChallans(val(6, []));
     } catch (err) {
       console.error("Failed to load inventory dashboard:", err);
     } finally {

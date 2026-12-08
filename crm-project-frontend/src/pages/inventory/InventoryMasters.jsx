@@ -23,7 +23,7 @@ import {
   IndianRupee
 } from "lucide-react";
 import Swal from "sweetalert2";
-import { InventoryService } from "../../services/inventoryService";
+import { InventoryService, formatInventoryApiError } from "../../services/inventoryService";
 
 export default function InventoryMasters() {
   const location = useLocation();
@@ -100,33 +100,33 @@ export default function InventoryMasters() {
 
   const loadData = async () => {
     try {
-      const [prods, cats, subs, brs, uList, whs, poList, grnList, mtnList, dcList, retList, adjList] =
-        await Promise.all([
-          InventoryService.getProducts(),
-          InventoryService.getCategories(),
-          InventoryService.getSubCategories(),
-          InventoryService.getBrands(),
-          InventoryService.getUOMs(),
-          InventoryService.getWarehouses(),
-          InventoryService.getPurchaseOrders().catch(() => []),
-          InventoryService.getGRNs().catch(() => []),
-          InventoryService.getMTNs().catch(() => []),
-          InventoryService.getDeliveryChallans().catch(() => []),
-          InventoryService.getMaterialReturns().catch(() => []),
-          InventoryService.getStockAdjustments().catch(() => [])
-        ]);
-      setProducts(prods);
-      setCategories(cats);
-      setSubCategories(subs);
-      setBrands(brs);
-      setUoms(uList);
-      setWarehouses(whs);
-      setPurchaseOrders(poList || []);
-      setGrns(grnList || []);
-      setMtns(mtnList || []);
-      setDcs(dcList || []);
-      setReturns(retList || []);
-      setAdjustments(adjList || []);
+      const results = await Promise.allSettled([
+        InventoryService.getProducts(),
+        InventoryService.getCategories(),
+        InventoryService.getSubCategories(),
+        InventoryService.getBrands(),
+        InventoryService.getUOMs(),
+        InventoryService.getWarehouses(),
+        InventoryService.getPurchaseOrders(),
+        InventoryService.getGRNs(),
+        InventoryService.getMTNs(),
+        InventoryService.getDeliveryChallans(),
+        InventoryService.getMaterialReturns(),
+        InventoryService.getStockAdjustments()
+      ]);
+      const val = (idx) => (results[idx]?.status === "fulfilled" ? results[idx].value || [] : []);
+      setProducts(val(0));
+      setCategories(val(1));
+      setSubCategories(val(2));
+      setBrands(val(3));
+      setUoms(val(4));
+      setWarehouses(val(5));
+      setPurchaseOrders(val(6));
+      setGrns(val(7));
+      setMtns(val(8));
+      setDcs(val(9));
+      setReturns(val(10));
+      setAdjustments(val(11));
     } catch (err) {
       console.error("Failed to load inventory masters:", err);
     }
@@ -216,8 +216,11 @@ export default function InventoryMasters() {
         showConfirmButton: false
       });
     } catch (err) {
-      const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
-      Swal.fire("Save Failed", msg || "Could not save master record to database.", "error");
+      Swal.fire(
+        "Save Failed",
+        formatInventoryApiError(err, "Could not save master record to database."),
+        "error"
+      );
     }
   };
 
@@ -242,8 +245,11 @@ export default function InventoryMasters() {
           await loadData();
           Swal.fire("Deleted!", "Record has been removed.", "success");
         } catch (err) {
-          const msg = err?.response?.data ? JSON.stringify(err.response.data) : err.message;
-          Swal.fire("Delete Failed", msg || "Could not delete record.", "error");
+          Swal.fire(
+            "Delete Failed",
+            formatInventoryApiError(err, "Could not delete record."),
+            "error"
+          );
         }
       }
     });

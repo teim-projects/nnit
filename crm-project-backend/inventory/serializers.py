@@ -76,18 +76,72 @@ def _adjust_warehouse_stock(product, warehouse, *, on_hand_delta=0, set_on_hand=
 
 class CategorySerializer(serializers.ModelSerializer):
     subcategories_count = serializers.IntegerField(source='subcategories.count', read_only=True)
+    code = serializers.CharField(max_length=50, required=False, allow_blank=True)
 
     class Meta:
         model = Category
         fields = '__all__'
 
+    def validate(self, attrs):
+        name = attrs.get('name')
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise serializers.ValidationError({'name': 'Category name cannot be blank.'})
+            attrs['name'] = name
+
+        code = attrs.get('code')
+        if code is not None:
+            code = code.strip().upper()
+        if not code and not self.instance and name:
+            import re
+            code = re.sub(r'[^A-Z0-9]+', '_', name.upper()).strip('_')[:20] or 'CAT'
+        if code is not None:
+            if not code:
+                raise serializers.ValidationError({'code': 'Category code cannot be blank.'})
+            attrs['code'] = code
+
+        # Clear duplicate validation messages
+        if name:
+            qs = Category.objects.filter(name__iexact=name)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'name': f'Category "{name}" already exists.'})
+        if code:
+            qs = Category.objects.filter(code__iexact=code)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'code': f'Category code "{code}" already exists.'})
+
+        return attrs
+
 
 class SubCategorySerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
+    code = serializers.CharField(max_length=50, required=False, allow_blank=True)
 
     class Meta:
         model = SubCategory
         fields = '__all__'
+
+    def validate(self, attrs):
+        name = attrs.get('name')
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise serializers.ValidationError({'name': 'Subcategory name cannot be blank.'})
+            attrs['name'] = name
+        code = attrs.get('code')
+        if code is not None:
+            code = code.strip().upper()
+        if not code and not self.instance and name:
+            import re
+            code = re.sub(r'[^A-Z0-9]+', '_', name.upper()).strip('_')[:20] or 'SUB'
+        if code is not None:
+            attrs['code'] = code
+        return attrs
 
 
 class BrandSerializer(serializers.ModelSerializer):
@@ -95,17 +149,49 @@ class BrandSerializer(serializers.ModelSerializer):
         model = Brand
         fields = '__all__'
 
+    def validate(self, attrs):
+        name = attrs.get('name')
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise serializers.ValidationError({'name': 'Brand name cannot be blank.'})
+            attrs['name'] = name
+            qs = Brand.objects.filter(name__iexact=name)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'name': f'Brand "{name}" already exists.'})
+        return attrs
+
 
 class UnitOfMeasureSerializer(serializers.ModelSerializer):
     class Meta:
         model = UnitOfMeasure
         fields = '__all__'
 
+    def validate(self, attrs):
+        name = attrs.get('name')
+        if name is not None:
+            attrs['name'] = name.strip()
+        code = attrs.get('code')
+        if code is not None:
+            attrs['code'] = code.strip().upper()
+        return attrs
+
 
 class WarehouseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Warehouse
         fields = '__all__'
+
+    def validate(self, attrs):
+        name = attrs.get('name')
+        if name is not None:
+            attrs['name'] = name.strip()
+        code = attrs.get('code')
+        if code is not None:
+            attrs['code'] = code.strip().upper()
+        return attrs
 
 
 class WarehouseStockSerializer(serializers.ModelSerializer):
@@ -170,6 +256,26 @@ class InventoryProductSerializer(serializers.ModelSerializer):
         if uom_label and not validated_data.get('uom'):
             validated_data['uom'] = UnitOfMeasure.objects.filter(code=uom_label).first() or UnitOfMeasure.objects.filter(name=uom_label).first()
         return validated_data
+
+    def validate(self, attrs):
+        sku = attrs.get('sku')
+        if sku is not None:
+            sku = sku.strip().upper()
+            if not sku:
+                raise serializers.ValidationError({'sku': 'SKU / Item Code cannot be blank.'})
+            attrs['sku'] = sku
+            qs = InventoryProduct.objects.filter(sku__iexact=sku)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'sku': f'Product with SKU "{sku}" already exists.'})
+        name = attrs.get('name')
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise serializers.ValidationError({'name': 'Product name cannot be blank.'})
+            attrs['name'] = name
+        return attrs
 
     def create(self, validated_data):
         validated_data = self._resolve_relations(validated_data)
