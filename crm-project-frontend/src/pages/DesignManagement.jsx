@@ -22,7 +22,8 @@ import {
   FiInfo,
   FiPrinter,
   FiRepeat,
-  FiRefreshCw
+  FiRefreshCw,
+  FiAlertCircle
 } from "react-icons/fi";
 import { MdRemoveRedEye, MdEdit, MdDelete } from "react-icons/md";
 import { IoLogoWhatsapp } from "react-icons/io5";
@@ -39,6 +40,8 @@ import { getCurrentUserDisplayName, getStoredToken, isRequestOwnedByUser, isSame
 import {
   fetchDesignLeadsFromBackend,
   mergeDesignRequests,
+  normalizeDesignStatus,
+  readCachedBackendLeads,
   readLocalDesignRequests
 } from "../utils/designRequestSync";
 
@@ -48,18 +51,18 @@ export default function DesignManagement() {
 
   const { canView, isLoading: loadingUser } = useModulePermissions("design_drawings");
   const { userRole, userData, userName, isSuperUser } = useUserRole(BASE_API);
-  const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").toLowerCase();
+  const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").trim().toLowerCase();
   const isSuper =
     isSuperUser ||
     localStorage.getItem("user_is_superuser") === "true" ||
-    activeRole === "admin" ||
-    activeRole === "superadmin" ||
-    activeRole === "sub-admin";
+    ["admin", "superadmin", "super admin", "sub-admin", "sub admin"].includes(activeRole);
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") || (activeRole === "designer" ? "designer" : "sales");
+  const tabParam = searchParams.get("tab");
+  const initialTab = tabParam || (activeRole === "designer" ? "designer" : "sales");
   const sendParam = searchParams.get("send");
+  const leadIdParam = searchParams.get("leadId");
 
   // Logged-in User Profile & Role
   const currentUserName = getCurrentUserDisplayName();
@@ -67,7 +70,21 @@ export default function DesignManagement() {
 
   // Active Tab
   const [activeTab, setActiveTab] = useState(initialTab);
-  const [loading, setLoading] = useState(true);
+  const [tabManuallyChanged, setTabManuallyChanged] = useState(false);
+
+  useEffect(() => {
+    if (!tabParam && !tabManuallyChanged && activeRole === "designer") {
+      setActiveTab("designer");
+    }
+  }, [tabParam, tabManuallyChanged, activeRole]);
+
+  const [backendLeads, setBackendLeads] = useState(() => readCachedBackendLeads());
+  const [localReqs, setLocalReqs] = useState(() => readLocalDesignRequests());
+  const [loading, setLoading] = useState(() => {
+    return readCachedBackendLeads().length === 0 && readLocalDesignRequests().length === 0;
+  });
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(null);
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -76,8 +93,8 @@ export default function DesignManagement() {
   // Clear all design requests from storage
   const handleClearAllRequests = () => {
     Swal.fire({
-      title: "Clear All Design Requests?",
-      text: "This will remove all sent/received design requests from the system.",
+      title: "Clear All Local Design Requests?",
+      text: "This will remove locally stored design requests from this browser.",
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Yes, Clear All",
@@ -85,56 +102,56 @@ export default function DesignManagement() {
     }).then((res) => {
       if (res.isConfirmed) {
         safeSaveDesignRequests([]);
-        setDesignRequests([]);
+        setLocalReqs([]);
         window.dispatchEvent(new Event("designRequestUpdated"));
         window.dispatchEvent(new Event("storage"));
-        Swal.fire("Cleared!", "All design requests have been removed.", "success");
+        Swal.fire("Cleared!", "Local design requests have been removed.", "success");
       }
     });
   };
 
-  // Design Requests State (loaded from localStorage immediately, then merged with backend)
-  const [designRequests, setDesignRequests] = useState(() => readLocalDesignRequests());
+  const designRequests = useMemo(() => {
+    return mergeDesignRequests({
+      backendLeads,
+      localReqs,
+      currentRole,
+      currentUserName,
+    });
+  }, [backendLeads, localReqs, currentRole, currentUserName]);
 
   // Sync all sent + old completed requests from backend database + localStorage
   const fetchAllRequests = useCallback(async () => {
-    setLoading(true);
+    setSyncing(true);
+    setSyncError(null);
+    setLocalReqs(readLocalDesignRequests());
     try {
-      const localReqs = readLocalDesignRequests();
-      const { backendLeads } = await fetchDesignLeadsFromBackend({
+      const { backendLeads: fetched, ok, error } = await fetchDesignLeadsFromBackend({
         baseApi: BASE_API,
         token: getStoredToken(),
       });
-      const merged = mergeDesignRequests({
-        backendLeads,
-        localReqs,
-        currentRole,
-        currentUserName,
-      });
-      setDesignRequests(merged);
+      if (ok || fetched.length > 0) {
+        setBackendLeads(fetched);
+      } else if (error) {
+        setSyncError(error);
+      }
     } catch (err) {
       console.error("Error loading design requests:", err);
-      setDesignRequests(
-        mergeDesignRequests({
-          backendLeads: [],
-          localReqs: readLocalDesignRequests(),
-          currentRole,
-          currentUserName,
-        })
-      );
+      setSyncError(err?.message || "Could not load from server");
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  }, [BASE_API, currentRole, currentUserName]);
+  }, [BASE_API]);
 
   useEffect(() => {
     fetchAllRequests();
+    const handleLocal = () => setLocalReqs(readLocalDesignRequests());
     const handleSync = () => fetchAllRequests();
     window.addEventListener("designRequestUpdated", handleSync);
-    window.addEventListener("storage", handleSync);
+    window.addEventListener("storage", handleLocal);
     return () => {
       window.removeEventListener("designRequestUpdated", handleSync);
-      window.removeEventListener("storage", handleSync);
+      window.removeEventListener("storage", handleLocal);
     };
   }, [fetchAllRequests]);
 
@@ -169,6 +186,7 @@ export default function DesignManagement() {
         if (!isMine) return false;
       }
 
+      const st = normalizeDesignStatus(r);
       const matchSearch =
         searchQuery === "" ||
         r.id?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -185,9 +203,9 @@ export default function DesignManagement() {
 
       const matchStatus =
         statusFilter === "all" ||
-        (statusFilter === "pending" && (r.status === "pending_drawing" || r.status === "revision_requested")) ||
-        (statusFilter === "revision" && r.status === "revision_requested") ||
-        (statusFilter === "completed" && (r.status === "drawing_completed" || r.status === "attached_to_quotation"));
+        (statusFilter === "pending" && (st === "pending_drawing" || st === "revision_requested")) ||
+        (statusFilter === "revision" && st === "revision_requested") ||
+        (statusFilter === "completed" && (st === "drawing_completed" || st === "attached_to_quotation"));
 
       return matchSearch && matchStatus;
     });
@@ -202,10 +220,13 @@ export default function DesignManagement() {
   const metrics = useMemo(() => {
     const list = accessibleRequestsForMetrics;
     const total = list.length;
-    const pending = list.filter(r => r.status === "pending_drawing").length;
-    const revisions = list.filter(r => r.status === "revision_requested").length;
-    const completed = list.filter(r => r.status === "drawing_completed" || r.status === "attached_to_quotation").length;
-    const attached = list.filter(r => r.status === "attached_to_quotation").length;
+    const pending = list.filter(r => normalizeDesignStatus(r) === "pending_drawing").length;
+    const revisions = list.filter(r => normalizeDesignStatus(r) === "revision_requested").length;
+    const completed = list.filter(r => {
+      const st = normalizeDesignStatus(r);
+      return st === "drawing_completed" || st === "attached_to_quotation";
+    }).length;
+    const attached = list.filter(r => normalizeDesignStatus(r) === "attached_to_quotation").length;
     return { total, pending, revisions, completed, attached };
   }, [accessibleRequestsForMetrics]);
 
@@ -232,11 +253,13 @@ export default function DesignManagement() {
     });
 
     if (confirm.isConfirmed) {
-      setDesignRequests((prev) => {
-        const updated = prev.filter((item) => !isSameDesignRequest(item, req));
-        safeSaveDesignRequests(updated);
-        return updated;
-      });
+      const existing = readLocalDesignRequests();
+      const updated = existing.filter((item) => !isSameDesignRequest(item, req));
+      safeSaveDesignRequests(updated);
+      setLocalReqs(updated);
+      if (req.leadId) {
+        setBackendLeads((prev) => prev.filter((l) => String(l.id) !== String(req.leadId)));
+      }
 
       if (BASE_API && req.leadId && token) {
         try {
@@ -246,7 +269,7 @@ export default function DesignManagement() {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ is_sent: false }),
+            body: JSON.stringify({ is_sent: false, is_received: false }),
           });
         } catch {
           // ignore
@@ -267,11 +290,20 @@ export default function DesignManagement() {
 
   // Action 4: Sales Person Attaches Drawing to Quotation
   const handleAttachToQuotation = (req) => {
-    setDesignRequests(prev => {
-      const updated = prev.map(r => (isSameDesignRequest(r, req) ? { ...r, status: "attached_to_quotation", attachedToQuotation: true } : r));
-      safeSaveDesignRequests(updated);
-      return updated;
+    const existing = readLocalDesignRequests();
+    let found = false;
+    const updated = existing.map((r) => {
+      if (isSameDesignRequest(r, req)) {
+        found = true;
+        return { ...r, status: "attached_to_quotation", attachedToQuotation: true, is_received: 1, is_sent: 1 };
+      }
+      return r;
     });
+    if (!found) {
+      updated.unshift({ ...req, status: "attached_to_quotation", attachedToQuotation: true, is_received: 1, is_sent: 1 });
+    }
+    safeSaveDesignRequests(updated);
+    setLocalReqs(updated);
     window.dispatchEvent(new Event("designRequestUpdated"));
     window.dispatchEvent(new Event("storage"));
     Swal.fire({
@@ -323,8 +355,8 @@ export default function DesignManagement() {
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 rounded-xl transition cursor-pointer shadow-2xs"
               title="Refresh design requests"
             >
-              <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-600" : ""}`} />
-              <span>Refresh</span>
+              <FiRefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin text-indigo-600" : ""}`} />
+              <span>{syncing ? "Syncing..." : "Refresh"}</span>
             </button>
 
             {designRequests.length > 0 && (
@@ -351,6 +383,20 @@ export default function DesignManagement() {
         </div>
 
         {/* ── Metric Cards ── */}
+        {syncError && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 rounded-xl flex items-center justify-between gap-3 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <FiAlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Server sync delayed or unavailable ({syncError}). Showing saved requests.</span>
+            </div>
+            <button
+              onClick={fetchAllRequests}
+              className="px-3 py-1 bg-white border border-amber-300 rounded-lg font-bold text-amber-800 hover:bg-amber-100 transition cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
             <div>
@@ -448,7 +494,10 @@ export default function DesignManagement() {
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 px-5 pt-3">
           <div className="flex items-center gap-6 border-b border-slate-200/80">
             <button
-              onClick={() => setActiveTab("sales")}
+              onClick={() => {
+                setTabManuallyChanged(true);
+                setActiveTab("sales");
+              }}
               className={`pb-3 text-xs sm:text-sm font-extrabold transition-all relative cursor-pointer ${
                 activeTab === "sales" ? "text-indigo-600 border-b-2 border-indigo-600" : "text-slate-500 hover:text-slate-900"
               }`}
@@ -457,7 +506,10 @@ export default function DesignManagement() {
             </button>
 
             <button
-              onClick={() => setActiveTab("designer")}
+              onClick={() => {
+                setTabManuallyChanged(true);
+                setActiveTab("designer");
+              }}
               className={`pb-3 text-xs sm:text-sm font-extrabold transition-all relative cursor-pointer ${
                 activeTab === "designer" ? "text-indigo-600 border-b-2 border-indigo-600" : "text-slate-500 hover:text-slate-900"
               }`}
@@ -506,6 +558,7 @@ export default function DesignManagement() {
                   {filteredRequests.length > 0 ? (
                     filteredRequests.map(req => {
                       const verNo = req.current_version || (req.versions?.length || 1);
+                      const st = normalizeDesignStatus(req);
                       return (
                         <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3.5 px-3">
@@ -609,22 +662,22 @@ export default function DesignManagement() {
                             </div>
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            {req.status === "revision_requested" && (
+                            {st === "revision_requested" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 animate-pulse">
                                 <FiRepeat className="w-3.5 h-3.5 text-purple-600" /> Revision Req (V{verNo})
                               </span>
                             )}
-                            {req.status === "pending_drawing" && (
+                            {st === "pending_drawing" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/80">
                                 <FiClock className="w-3.5 h-3.5" /> In Queue (V{verNo})
                               </span>
                             )}
-                            {req.status === "drawing_completed" && (
+                            {st === "drawing_completed" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                                 <FiCheckCircle className="w-3.5 h-3.5" /> Drawing Ready (V{verNo})
                               </span>
                             )}
-                            {req.status === "attached_to_quotation" && (
+                            {st === "attached_to_quotation" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/80">
                                 <FiPaperclip className="w-3.5 h-3.5" /> Quote Attached (V{verNo})
                               </span>
@@ -687,7 +740,7 @@ export default function DesignManagement() {
                               </button>
 
                               {/* Attach to Quotation if completed */}
-                              {req.status === "drawing_completed" && (
+                              {st === "drawing_completed" && (
                                 <button
                                   onClick={() => handleAttachToQuotation(req)}
                                   className="w-8 h-8 rounded-full bg-[#00ac4f] hover:bg-[#009643] text-white flex items-center justify-center transition shadow-2xs cursor-pointer shrink-0"
@@ -698,7 +751,7 @@ export default function DesignManagement() {
                               )}
 
                               {/* View Quotation if attached */}
-                              {req.status === "attached_to_quotation" && (
+                              {st === "attached_to_quotation" && (
                                 <button
                                   onClick={() => navigate("/quotation")}
                                   className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center transition shadow-2xs cursor-pointer shrink-0"
@@ -779,6 +832,7 @@ export default function DesignManagement() {
                   {filteredRequests.length > 0 ? (
                     filteredRequests.map(req => {
                       const verNo = req.current_version || (req.versions?.length || 1);
+                      const st = normalizeDesignStatus(req);
                       return (
                         <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-3.5 px-3">
@@ -873,17 +927,17 @@ export default function DesignManagement() {
                             </div>
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            {req.status === "revision_requested" && (
+                            {st === "revision_requested" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 animate-pulse">
                                 <FiRepeat className="w-3.5 h-3.5 text-purple-600" /> Revision Req (V{verNo})
                               </span>
                             )}
-                            {req.status === "pending_drawing" && (
+                            {st === "pending_drawing" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/80">
                                 <FiClock className="w-3.5 h-3.5" /> Pending Drawing (V{verNo})
                               </span>
                             )}
-                            {(req.status === "drawing_completed" || req.status === "attached_to_quotation") && (
+                            {(st === "drawing_completed" || st === "attached_to_quotation") && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                                 <FiCheckCircle className="w-3.5 h-3.5" /> Completed (V{verNo})
                               </span>
@@ -895,16 +949,16 @@ export default function DesignManagement() {
                               <button
                                 onClick={() => handleOpenUploadModal(req)}
                                 className={`w-8 h-8 rounded-full flex items-center justify-center transition shadow-2xs cursor-pointer shrink-0 ${
-                                  req.status === "revision_requested"
+                                  st === "revision_requested"
                                     ? "bg-purple-600 hover:bg-purple-700 text-white"
-                                    : req.status === "pending_drawing"
+                                    : st === "pending_drawing"
                                     ? "bg-indigo-600 hover:bg-indigo-700 text-white"
                                     : "bg-emerald-600 hover:bg-emerald-700 text-white"
                                 }`}
                                 title={
-                                  req.status === "revision_requested"
+                                  st === "revision_requested"
                                     ? `Upload Revised CAD Drawings (V${verNo})`
-                                    : req.status === "pending_drawing"
+                                    : st === "pending_drawing"
                                     ? "Upload CAD Drawings"
                                     : "Edit / Add CAD Drawings"
                                 }
@@ -982,6 +1036,7 @@ export default function DesignManagement() {
           baseApi={BASE_API}
           token={token}
           initialData={editingRequest}
+          initialLeadId={leadIdParam}
         />
 
         {/* ── MODAL: DESIGNER SLIP VIEW & PRINT (Exact Physical Slip Format) ── */}

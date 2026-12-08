@@ -103,3 +103,22 @@ class DesignRequestsEndpointTest(TestCase):
         results = res.data["results"] if isinstance(res.data, dict) else res.data
         ids = {row["id"] for row in results}
         self.assertEqual(ids, {self.pending_lead.id, self.old_completed.id})
+
+    def test_upload_cad_marks_received_and_remains_in_design_requests(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_authenticate(user=self.designer_user)
+        cad = SimpleUploadedFile("layout_v1.dwg", b"dummy-dwg-content", content_type="application/acad")
+        res = self.client.patch(
+            f"/lead/lead/{self.unsent_lead.id}/upload-cad/",
+            {"cad_file": cad},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.unsent_lead.refresh_from_db()
+        self.assertTrue(self.unsent_lead.is_received)
+        self.assertEqual(self.unsent_lead.cad_file_name, "layout_v1.dwg")
+
+        list_res = self.client.get("/lead/lead/design-requests/")
+        self.assertEqual(list_res.status_code, 200)
+        ids = {row["id"] for row in list_res.data}
+        self.assertIn(self.unsent_lead.id, ids)

@@ -393,6 +393,7 @@ export default function Lead() {
       const formData = new FormData();
       formData.append("cad_file", file);
       formData.append("cad_file_name", file.name);
+      formData.append("is_received", "true");
       const resp = await fetch(`${API_URL}${row.id}/`, {
         method: "PATCH",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -402,6 +403,7 @@ export default function Lead() {
         const text = await resp.text().catch(() => "");
         throw new Error(`${resp.status} ${resp.statusText} — ${text}`);
       }
+      window.dispatchEvent(new Event("designRequestUpdated"));
       Swal.fire({ icon: "success", text: "CAD file uploaded", timer: 1200, showConfirmButton: false });
       fetchData(currentPage);
     } catch (err) {

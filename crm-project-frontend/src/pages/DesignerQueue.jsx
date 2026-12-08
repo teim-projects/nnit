@@ -19,11 +19,12 @@ import {
   FiArrowRight,
   FiPlus,
   FiPrinter,
-  FiRepeat
+  FiRepeat,
+  FiAlertCircle
 } from "react-icons/fi";
 import Swal from "sweetalert2";
 import Base from "../components/Base";
-import { useModulePermissions } from "../hooks/useAuth";
+import { useModulePermissions, useUserRole } from "../hooks/useAuth";
 import DesignerSlipModal from "../components/designer/DesignerSlipModal";
 import DesignerUploadModal from "../components/designer/DesignerUploadModal";
 import DesignVersionHistoryModal from "../components/designer/DesignVersionHistoryModal";
@@ -32,6 +33,8 @@ import { getCurrentUserDisplayName, getStoredToken } from "../utils/auth";
 import {
   fetchDesignLeadsFromBackend,
   mergeDesignRequests,
+  normalizeDesignStatus,
+  readCachedBackendLeads,
   readLocalDesignRequests
 } from "../utils/designRequestSync";
 
@@ -39,11 +42,18 @@ export default function DesignerQueue() {
   const { canView, isLoading: loadingUser } = useModulePermissions("designer_queue");
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
   const token = getStoredToken();
+  const { userRole } = useUserRole(BASE_API);
 
-  const currentRole = (localStorage.getItem("user_role") || "designer").toLowerCase();
+  const currentRole = (userRole?.name || localStorage.getItem("user_role") || "designer").trim().toLowerCase();
+  const currentUserName = getCurrentUserDisplayName();
 
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [backendLeads, setBackendLeads] = useState(() => readCachedBackendLeads());
+  const [localReqs, setLocalReqs] = useState(() => readLocalDesignRequests());
+  const [loading, setLoading] = useState(() => {
+    return readCachedBackendLeads().length === 0 && readLocalDesignRequests().length === 0;
+  });
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(null);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
@@ -56,64 +66,75 @@ export default function DesignerQueue() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Load and merge requests from backend API + localStorage WITH PROPER DEDUPLICATION
+  const requests = useMemo(() => {
+    return mergeDesignRequests({
+      backendLeads,
+      localReqs,
+      currentRole,
+      currentUserName,
+    });
+  }, [backendLeads, localReqs, currentRole, currentUserName]);
+
+  // Load and merge requests from backend API + localStorage (non-blocking if cached/local rows exist)
   const fetchQueueData = useCallback(async () => {
-    setLoading(true);
+    setSyncing(true);
+    setSyncError(null);
+    setLocalReqs(readLocalDesignRequests());
     try {
-      const localReqs = readLocalDesignRequests();
-      const { backendLeads } = await fetchDesignLeadsFromBackend({
+      const { backendLeads: fetched, ok, error } = await fetchDesignLeadsFromBackend({
         baseApi: BASE_API,
         token: getStoredToken(),
       });
-      const merged = mergeDesignRequests({
-        backendLeads,
-        localReqs,
-        currentRole,
-        currentUserName: getCurrentUserDisplayName(),
-      });
-      setRequests(merged);
+      if (ok || fetched.length > 0) {
+        setBackendLeads(fetched);
+      } else if (error) {
+        setSyncError(error);
+      }
     } catch (err) {
       console.error("Failed to fetch Designer Queue data:", err);
-      setRequests(
-        mergeDesignRequests({
-          backendLeads: [],
-          localReqs: readLocalDesignRequests(),
-          currentRole,
-          currentUserName: getCurrentUserDisplayName(),
-        })
-      );
+      setSyncError(err?.message || "Could not load from server");
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  }, [BASE_API, currentRole]);
+  }, [BASE_API]);
 
   useEffect(() => {
     fetchQueueData();
+    const handleLocal = () => setLocalReqs(readLocalDesignRequests());
     const handleUpdate = () => fetchQueueData();
     window.addEventListener("designRequestUpdated", handleUpdate);
-    window.addEventListener("storage", handleUpdate);
+    window.addEventListener("storage", handleLocal);
     return () => {
       window.removeEventListener("designRequestUpdated", handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
+      window.removeEventListener("storage", handleLocal);
     };
   }, [fetchQueueData]);
 
   // Filtered requests search & status
   const filteredRequests = useMemo(() => {
     return requests.filter(r => {
+      const st = normalizeDesignStatus(r);
+      const q = searchQuery.toLowerCase();
       const matchSearch =
         searchQuery === "" ||
-        r.id?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.projectName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.requirements?.toLowerCase().includes(searchQuery.toLowerCase());
+        r.id?.toLowerCase().includes(q) ||
+        r.reqNo?.toLowerCase().includes(q) ||
+        r.clientCoName?.toLowerCase().includes(q) ||
+        r.customerName?.toLowerCase().includes(q) ||
+        r.projectName?.toLowerCase().includes(q) ||
+        r.projectAddress?.toLowerCase().includes(q) ||
+        r.location?.toLowerCase().includes(q) ||
+        r.contactPerson?.toLowerCase().includes(q) ||
+        r.contactNumber?.includes(searchQuery) ||
+        r.salesPersonName?.toLowerCase().includes(q) ||
+        r.requirements?.toLowerCase().includes(q);
 
       const matchStatus =
         statusFilter === "all" ||
-        (statusFilter === "pending" && (r.status === "pending_drawing" || r.status === "revision_requested")) ||
-        (statusFilter === "revision" && r.status === "revision_requested") ||
-        (statusFilter === "completed" && (r.status === "drawing_completed" || r.status === "attached_to_quotation"));
+        (statusFilter === "pending" && (st === "pending_drawing" || st === "revision_requested")) ||
+        (statusFilter === "revision" && st === "revision_requested") ||
+        (statusFilter === "completed" && (st === "drawing_completed" || st === "attached_to_quotation"));
 
       return matchSearch && matchStatus;
     });
@@ -128,9 +149,12 @@ export default function DesignerQueue() {
   // Metrics
   const metrics = useMemo(() => {
     const total = requests.length;
-    const pending = requests.filter(r => r.status === "pending_drawing").length;
-    const revisions = requests.filter(r => r.status === "revision_requested").length;
-    const completed = requests.filter(r => r.status === "drawing_completed" || r.status === "attached_to_quotation").length;
+    const pending = requests.filter(r => normalizeDesignStatus(r) === "pending_drawing").length;
+    const revisions = requests.filter(r => normalizeDesignStatus(r) === "revision_requested").length;
+    const completed = requests.filter(r => {
+      const st = normalizeDesignStatus(r);
+      return st === "drawing_completed" || st === "attached_to_quotation";
+    }).length;
     return { total, pending, revisions, completed };
   }, [requests]);
 
@@ -166,10 +190,25 @@ export default function DesignerQueue() {
             onClick={fetchQueueData}
             className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl transition border border-slate-200/80 shrink-0 cursor-pointer shadow-2xs"
           >
-            <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh Queue</span>
+            <FiRefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin text-indigo-600" : ""}`} />
+            <span>{syncing ? "Syncing..." : "Refresh Queue"}</span>
           </button>
         </div>
+
+        {syncError && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 rounded-xl flex items-center justify-between gap-3 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <FiAlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Server sync delayed or unavailable ({syncError}). Showing saved requests.</span>
+            </div>
+            <button
+              onClick={fetchQueueData}
+              className="px-3 py-1 bg-white border border-amber-300 rounded-lg font-bold text-amber-800 hover:bg-amber-100 transition cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* ── Metric Cards ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -296,18 +335,10 @@ export default function DesignerQueue() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {loading ? (
-                  <tr>
-                    <td colSpan={10} className="py-12 text-center text-slate-400 font-semibold">
-                      <div className="flex flex-col items-center gap-2">
-                        <FiRefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
-                        <span>Loading requests...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : filteredRequests.length > 0 ? (
+                {filteredRequests.length > 0 ? (
                   filteredRequests.map((req) => {
                     const verNo = req.current_version || (req.versions?.length || 1);
+                    const st = normalizeDesignStatus(req);
                     return (
                       <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-3 font-mono font-bold text-indigo-600 text-xs">{req.reqNo || req.id}</td>
@@ -390,17 +421,17 @@ export default function DesignerQueue() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {req.status === "revision_requested" && (
+                          {st === "revision_requested" && (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 animate-pulse">
                               <FiRepeat className="w-3.5 h-3.5 text-purple-600" /> Revision Req (V{verNo})
                             </span>
                           )}
-                          {req.status === "pending_drawing" && (
+                          {st === "pending_drawing" && (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/80">
                               <FiClock className="w-3.5 h-3.5" /> Pending Drawing (V{verNo})
                             </span>
                           )}
-                          {(req.status === "drawing_completed" || req.status === "attached_to_quotation") && (
+                          {(st === "drawing_completed" || st === "attached_to_quotation") && (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                               <FiCheckCircle className="w-3.5 h-3.5" /> Completed (V{verNo})
                             </span>
@@ -412,16 +443,16 @@ export default function DesignerQueue() {
                             <button
                               onClick={() => handleOpenUpload(req)}
                               className={`w-8 h-8 rounded-full flex items-center justify-center transition shadow-2xs cursor-pointer shrink-0 ${
-                                req.status === "revision_requested"
+                                st === "revision_requested"
                                   ? "bg-purple-600 hover:bg-purple-700 text-white"
-                                  : req.status === "pending_drawing"
+                                  : st === "pending_drawing"
                                   ? "bg-indigo-600 hover:bg-indigo-700 text-white"
                                   : "bg-emerald-600 hover:bg-emerald-700 text-white"
                               }`}
                               title={
-                                req.status === "revision_requested"
+                                st === "revision_requested"
                                   ? `Upload Revised CAD Drawings (V${verNo})`
-                                  : req.status === "pending_drawing"
+                                  : st === "pending_drawing"
                                   ? "Upload CAD Drawings"
                                   : "Edit / Add CAD Drawings"
                               }
@@ -469,6 +500,15 @@ export default function DesignerQueue() {
                       </tr>
                     );
                   })
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={10} className="py-12 text-center text-slate-400 font-semibold">
+                      <div className="flex flex-col items-center gap-2">
+                        <FiRefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                        <span>Loading requests...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
                   <tr>
                     <td colSpan={10} className="py-12 text-center text-slate-400 font-medium">

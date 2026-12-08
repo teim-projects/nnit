@@ -12,6 +12,7 @@ export default function AddDesignerSendModal({
   baseApi,
   token = "",
   initialData = null,
+  initialLeadId = "",
 }) {
   const [availableLeads, setAvailableLeads] = useState([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
@@ -136,6 +137,29 @@ export default function AddDesignerSendModal({
         layoutPreview: initialData.customerLayoutUrl || initialData.customer_layout || "",
       });
       if (initialData.leadId) setSelectedLeadId(String(initialData.leadId));
+    } else if (initialLeadId && availableLeads.length > 0) {
+      const lead = availableLeads.find((l) => String(l.id) === String(initialLeadId));
+      setSelectedLeadId(String(initialLeadId));
+      if (lead) {
+        const coName = lead.company_name || lead.customer_name || lead.customer?.name || "";
+        const contactPerson = lead.contact_person_name || lead.customer_name || "";
+        const req = lead.site_requirement || lead.requirements_details || "";
+        setFormData({
+          salutation: "M/s.",
+          clientCoName: coName.replace(/^M\/s\.\s*/i, ""),
+          projectName: lead.project_name || "",
+          projectAddress: lead.site_location || lead.project_adderess || lead.customer_address || lead.customer?.site_address || "",
+          contactPersonSalutation: "MS.",
+          contactPerson: contactPerson.replace(/^(MS\.|Mr\.|Mrs\.)\s*/i, ""),
+          contactNumber: lead.contact_person_number || lead.customer_contact || lead.customer?.contact_number || "",
+          requirements: req,
+          quantity: "As per STD",
+          remark: lead.remarks || "-",
+          layoutFile: null,
+          layoutFileName: lead.customer_layout_name || lead.cad_file_name || "",
+          layoutPreview: lead.customer_layout_url || lead.customer_layout || lead.cad_file || "",
+        });
+      }
     } else {
       // Default sample values matching the user's form if empty
       setFormData({
@@ -155,7 +179,7 @@ export default function AddDesignerSendModal({
       });
       setSelectedLeadId("");
     }
-  }, [initialData]);
+  }, [initialData, initialLeadId, availableLeads]);
 
   if (!open) return null;
 
@@ -235,7 +259,8 @@ export default function AddDesignerSendModal({
 
     const fullClientName = `${formData.salutation} ${formData.clientCoName.trim()}`.trim();
     const fullContactPerson = `${formData.contactPersonSalutation} ${formData.contactPerson.trim()}`.trim();
-    const newId = initialData?.id || `DS-${Math.floor(100 + Math.random() * 900)}`;
+    const newId = initialData?.id || (selectedLeadId ? `LEAD-${selectedLeadId}` : `DS-${Date.now().toString().slice(-6)}`);
+    const newReqNo = initialData?.reqNo || (selectedLeadId ? `DS-${selectedLeadId}` : newId);
 
     try {
       // 1. If backend lead endpoint is available, call send-to-designer API
@@ -279,7 +304,7 @@ export default function AddDesignerSendModal({
       const existing = JSON.parse(localStorage.getItem("nnit_design_requests") || "[]");
       const record = {
         id: newId,
-        reqNo: newId,
+        reqNo: newReqNo,
         leadId: selectedLeadId || null,
         salutation: formData.salutation,
         clientCoName: fullClientName,
