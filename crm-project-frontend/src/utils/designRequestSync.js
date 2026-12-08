@@ -204,20 +204,22 @@ export function writeCachedBackendLeads(leads) {
 
 /**
  * Fetch ALL sent & completed design leads from the backend.
- * Uses the dedicated /lead/lead/design-requests/ endpoint first (no pagination truncation),
- * with bounded timeout covering both headers and JSON parsing, and fast fallback if needed.
+ * 1. Tries fast dedicated /lead/lead/design-requests/ endpoint.
+ * 2. If unavailable or slow (e.g. older backend with N+1 queries), streams paginated /lead/lead/
+ *    in small batches (page_size=50, falling back to 20 if needed) and invokes onProgress(list)
+ *    as each page arrives so the UI updates progressively without timing out.
  */
-export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
-  const cleanBase = String(baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+export async function fetchDesignLeadsFromBackend({ baseApi, token, onProgress } = {}) {
+  const rawBase = String(baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
   const authToken = token || getStoredToken();
 
-  if (!cleanBase || !authToken) {
+  if (!rawBase || !authToken) {
     return { backendLeads: [], ok: false, error: null };
   }
 
   const headers = { Authorization: `Bearer ${authToken}` };
 
-  const fetchJsonWithTimeout = async (url, timeoutMs = 12000) => {
+  const fetchJsonWithTimeout = async (url, timeoutMs = 15000) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -232,75 +234,100 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
     }
   };
 
-  // 1. Fast dedicated endpoint returning all design requests (pending + old completed)
-  try {
-    const { res: fastRes, data } = await fetchJsonWithTimeout(
-      `${cleanBase}/lead/lead/design-requests/`,
-      12000
-    );
-    if (fastRes.ok) {
-      const list = Array.isArray(data) ? data : data?.results || [];
-      writeCachedBackendLeads(list);
-      return { backendLeads: list, ok: true, error: null };
-    }
-    if (fastRes.status === 401 || fastRes.status === 403) {
-      return { backendLeads: [], ok: false, error: `HTTP ${fastRes.status}` };
-    }
-    if (fastRes.status !== 404 && fastRes.status !== 405) {
-      console.warn(`design-requests endpoint returned status ${fastRes.status}`);
-    }
-  } catch (err) {
-    console.warn("design-requests endpoint failed, falling back to /lead/lead/:", err);
+  // On Windows, localhost can hang on IPv6 ::1 if server only binds IPv4 127.0.0.1
+  const candidateBases = [rawBase];
+  if (/^http:\/\/localhost(:\d+)?$/i.test(rawBase)) {
+    candidateBases.push(rawBase.replace(/^http:\/\/localhost/i, "http://127.0.0.1"));
   }
 
-  // 2. Fallback: paginate through /lead/lead/?design_only=true&page_size=500 (capped at 5 pages)
-  try {
-    const collected = [];
-    let nextUrl = `${cleanBase}/lead/lead/?design_only=true&page_size=500`;
-    let pageCount = 0;
-    const MAX_PAGES = 5;
+  for (const cleanBase of candidateBases) {
+    // 1. Fast dedicated endpoint returning all design requests (pending + old completed)
+    try {
+      const { res: fastRes, data } = await fetchJsonWithTimeout(
+        `${cleanBase}/lead/lead/design-requests/`,
+        15000
+      );
+      if (fastRes.ok) {
+        const list = Array.isArray(data) ? data : data?.results || [];
+        writeCachedBackendLeads(list);
+        if (typeof onProgress === "function") onProgress(list);
+        return { backendLeads: list, ok: true, error: null };
+      }
+      if (fastRes.status === 401 || fastRes.status === 403) {
+        return { backendLeads: [], ok: false, error: `HTTP ${fastRes.status}` };
+      }
+    } catch (err) {
+      // If localhost timed out or refused and we have 127.0.0.1 candidate, try 127.0.0.1 next
+      if (cleanBase !== candidateBases[candidateBases.length - 1] && err?.name === "AbortError") {
+        continue;
+      }
+    }
 
-    while (nextUrl && pageCount < MAX_PAGES) {
-      pageCount += 1;
-      const { res, data } = await fetchJsonWithTimeout(nextUrl, 12000);
-      if (!res.ok) {
+    // 2. Progressive small-page fallback (page_size=50 -> 20) so older backends never time out on N+1 queries
+    for (const pageSize of [50, 20]) {
+      try {
+        const collected = [];
+        let nextUrl = `${cleanBase}/lead/lead/?design_only=true&page_size=${pageSize}`;
+        let pageCount = 0;
+        const MAX_PAGES = 30;
+
+        while (nextUrl && pageCount < MAX_PAGES) {
+          pageCount += 1;
+          const { res, data } = await fetchJsonWithTimeout(nextUrl, 20000);
+          if (!res.ok) {
+            const filtered = collected.filter(isBackendLeadDesignRequest);
+            if (filtered.length > 0) writeCachedBackendLeads(filtered);
+            return {
+              backendLeads: filtered,
+              ok: collected.length > 0,
+              error: collected.length > 0 ? null : `HTTP ${res.status}`,
+            };
+          }
+          if (Array.isArray(data)) {
+            collected.push(...data);
+            nextUrl = null;
+          } else {
+            const results = Array.isArray(data?.results) ? data.results : [];
+            collected.push(...results);
+            const filteredSoFar = collected.filter(isBackendLeadDesignRequest);
+            if (typeof onProgress === "function" && filteredSoFar.length > 0) {
+              onProgress(filteredSoFar);
+            }
+            nextUrl = data?.next || null;
+            if (nextUrl && nextUrl.startsWith("/")) {
+              nextUrl = `${cleanBase}${nextUrl}`;
+            }
+          }
+        }
+
         const filtered = collected.filter(isBackendLeadDesignRequest);
-        if (filtered.length > 0) writeCachedBackendLeads(filtered);
+        writeCachedBackendLeads(filtered);
+        if (typeof onProgress === "function") onProgress(filtered);
         return {
           backendLeads: filtered,
-          ok: collected.length > 0,
-          error: `HTTP ${res.status}`,
+          ok: true,
+          error: null,
+        };
+      } catch (err) {
+        const isAbort = err?.name === "AbortError";
+        if (isAbort && pageSize === 50) {
+          // Retry with smaller page size (20) before failing
+          continue;
+        }
+        if (cleanBase !== candidateBases[candidateBases.length - 1]) {
+          break;
+        }
+        console.warn("Backend lead fetch failed, using cached/local requests:", err);
+        return {
+          backendLeads: [],
+          ok: false,
+          error: isAbort ? "Server is taking too long to respond" : err?.message || "Network error",
         };
       }
-      if (Array.isArray(data)) {
-        collected.push(...data);
-        nextUrl = null;
-      } else {
-        const results = Array.isArray(data?.results) ? data.results : [];
-        collected.push(...results);
-        nextUrl = data?.next || null;
-        if (nextUrl && nextUrl.startsWith("/")) {
-          nextUrl = `${cleanBase}${nextUrl}`;
-        }
-      }
     }
-
-    const filtered = collected.filter(isBackendLeadDesignRequest);
-    writeCachedBackendLeads(filtered);
-    return {
-      backendLeads: filtered,
-      ok: true,
-      error: null,
-    };
-  } catch (err) {
-    const isAbort = err?.name === "AbortError";
-    console.warn("Backend lead fetch failed, using cached/local requests:", err);
-    return {
-      backendLeads: [],
-      ok: false,
-      error: isAbort ? "Request timed out" : err?.message || "Network error",
-    };
   }
+
+  return { backendLeads: [], ok: false, error: "Could not reach backend server" };
 }
 
 /**
