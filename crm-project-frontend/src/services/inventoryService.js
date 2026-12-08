@@ -1235,52 +1235,93 @@ export const InventoryService = {
     const res = await api.get("/stock/");
     const records = unwrapList(res);
 
-    return records
-      .map((r) => {
-        const opening = Number(r.opening_quantity) || 0;
-        const receipt = Number(r.receipt_quantity) || 0;
-        const sent = Number(r.sent_quantity) || 0;
-        const closing = Math.max(0, Number(r.on_hand_quantity ?? (opening + receipt - sent)));
-        const minStock = Number(r.min_stock_level) || 5;
+    const mapped = records.map((r) => {
+      const opening = Number(r.opening_quantity) || 0;
+      const receipt = Number(r.receipt_quantity) || 0;
+      const sent = Number(r.sent_quantity) || 0;
+      const closing = Math.max(0, opening + receipt - sent);
+      const minStock = Number(r.min_stock_level) || 5;
 
-        let status = "In Stock";
-        if (closing <= 0) status = "Out of Stock";
-        else if (closing <= minStock) status = "Low Stock";
+      let status = "In Stock";
+      if (closing <= 0) status = "Out of Stock";
+      else if (closing <= minStock) status = "Low Stock";
 
-        return {
-          id: r.id,
-          productId: r.product,
-          sku: r.product_sku || "",
-          name: r.product_name || "",
-          category: r.category_name || "General",
-          warehouseId: r.warehouse,
-          warehouseName: r.warehouse_name || "",
-          opening,
-          receipt,
-          sent,
-          closing,
-          minStock,
-          date: r.last_updated ? String(r.last_updated).split("T")[0] : "",
-          status
-        };
-      })
-      .filter((r) => {
-        if (warehouseId !== "all" && String(r.warehouseId) !== String(warehouseId)) return false;
-        if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
-        if (statusFilter !== "all" && r.status !== statusFilter) return false;
-        if (search) {
-          const q = search.toLowerCase();
-          if (
-            !(r.name || "").toLowerCase().includes(q) &&
-            !(r.sku || "").toLowerCase().includes(q) &&
-            !(r.category || "").toLowerCase().includes(q)
-          ) {
-            return false;
-          }
+      return {
+        id: r.id,
+        productId: r.product,
+        sku: r.product_sku || "",
+        name: r.product_name || "",
+        category: r.category_name || "General",
+        warehouseId: r.warehouse,
+        warehouseName: r.warehouse_name || "",
+        opening,
+        receipt,
+        sent,
+        closing,
+        minStock,
+        date: r.last_updated ? String(r.last_updated).split("T")[0] : "",
+        status
+      };
+    });
+
+    const preFiltered = mapped.filter((r) => {
+      if (warehouseId !== "all" && String(r.warehouseId) !== String(warehouseId)) return false;
+      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+      if (search) {
+        const q = search.toLowerCase();
+        if (
+          !(r.name || "").toLowerCase().includes(q) &&
+          !(r.sku || "").toLowerCase().includes(q) &&
+          !(r.category || "").toLowerCase().includes(q)
+        ) {
+          return false;
         }
-        if (date && r.date && r.date !== date) return false;
-        return true;
-      })
+      }
+      if (date && r.date && r.date !== date) return false;
+      return true;
+    });
+
+    // When "All Warehouses" is selected, aggregate by product so Sent/Receipt never split into duplicate product rows
+    let finalList = preFiltered;
+    if (warehouseId === "all") {
+      const grouped = new Map();
+      preFiltered.forEach((r) => {
+        const key = String(r.productId || r.sku || r.id);
+        const existing = grouped.get(key);
+        if (!existing) {
+          grouped.set(key, {
+            ...r,
+            id: `prod-${key}`,
+            warehouseName: r.warehouseName ? r.warehouseName : "All Warehouses",
+            warehouseCount: 1,
+          });
+        } else {
+          const opening = existing.opening + r.opening;
+          const receipt = existing.receipt + r.receipt;
+          const sent = existing.sent + r.sent;
+          const closing = Math.max(0, opening + receipt - sent);
+          let status = "In Stock";
+          if (closing <= 0) status = "Out of Stock";
+          else if (closing <= existing.minStock) status = "Low Stock";
+
+          grouped.set(key, {
+            ...existing,
+            opening,
+            receipt,
+            sent,
+            closing,
+            status,
+            warehouseName: "All Warehouses",
+            warehouseCount: existing.warehouseCount + 1,
+            date: r.date > existing.date ? r.date : existing.date,
+          });
+        }
+      });
+      finalList = Array.from(grouped.values());
+    }
+
+    return finalList
+      .filter((r) => statusFilter === "all" || r.status === statusFilter)
       .map((r, idx) => ({ ...r, sr: idx + 1 }));
   },
 

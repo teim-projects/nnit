@@ -131,8 +131,8 @@ export default function InventoryMaterialMovement() {
     setIsEditing(false);
     setEditingId(null);
     setSelectedMovementSku("");
-    const wh1 = warehouses[0];
-    const wh2 = warehouses[1] || warehouses[0];
+    const wh1 = warehouses.find((w) => w.isPrimary) || warehouses[0];
+    const wh2 = warehouses.find((w) => wh1 && w.id !== wh1.id) || wh1;
 
     if (activeTab === "mtn") {
       setFormData({

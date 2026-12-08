@@ -32,6 +32,33 @@ export default function StockRecordPage() {
     notes: ""
   });
   const [modalSuccess, setModalSuccess] = useState("");
+  const [modalError, setModalError] = useState("");
+
+  const getDefaultWarehouseId = (whList = warehouses, sku = "", moveType = "receipt") => {
+    const primary = whList.find((w) => w.isPrimary) || whList[0];
+    if (sku && moveType === "sent") {
+      const prod = products.find((p) => p.sku === sku);
+      if (prod?.stocks) {
+        let bestWhId = "";
+        let bestQty = 0;
+        Object.entries(prod.stocks).forEach(([wId, qty]) => {
+          const q = Number(qty) || 0;
+          if (q > bestQty) {
+            bestQty = q;
+            bestWhId = wId;
+          }
+        });
+        if (bestWhId) return bestWhId;
+      }
+    }
+    return primary?.id || "";
+  };
+
+  const getProductStockInWarehouse = (sku, wId) => {
+    const prod = products.find((p) => p.sku === sku);
+    if (!prod?.stocks || !wId) return 0;
+    return Number(prod.stocks[wId]) || 0;
+  };
 
   const loadData = async () => {
     setIsRefreshing(true);
@@ -55,7 +82,8 @@ export default function StockRecordPage() {
       setProducts(val(2));
       setRecords(val(3));
       if (whList.length > 0 && !movementForm.warehouseId) {
-        setMovementForm((prev) => ({ ...prev, warehouseId: whList[0].id }));
+        const primary = whList.find((w) => w.isPrimary) || whList[0];
+        setMovementForm((prev) => ({ ...prev, warehouseId: primary?.id || "" }));
       }
     } catch (err) {
       console.error("Failed to load stock records:", err);
@@ -125,42 +153,68 @@ export default function StockRecordPage() {
   const handleRecordMovement = async (e) => {
     e.preventDefault();
     if (!movementForm.sku || !movementForm.qty) return;
+    setModalError("");
 
     const qty = parseFloat(movementForm.qty) || 0;
+    const targetWhId = movementForm.warehouseId || getDefaultWarehouseId(warehouses, movementForm.sku, movementForm.type);
+
+    if (movementForm.type === "sent") {
+      const availInSelected = getProductStockInWarehouse(movementForm.sku, targetWhId);
+      if (availInSelected < qty) {
+        const prod = products.find((p) => p.sku === movementForm.sku);
+        const stockedEntry = prod?.stocks
+          ? Object.entries(prod.stocks).find(([, q]) => Number(q) >= qty) ||
+            Object.entries(prod.stocks).find(([, q]) => Number(q) > 0)
+          : null;
+        const stockedWh = stockedEntry
+          ? warehouses.find((w) => String(w.id) === String(stockedEntry[0]))
+          : null;
+        const whName = warehouses.find((w) => String(w.id) === String(targetWhId))?.name || "selected warehouse";
+        setModalError(
+          stockedWh
+            ? `Only ${availInSelected} available in ${whName}. Stock (${stockedEntry[1]}) is in ${stockedWh.name} — please select ${stockedWh.name}.`
+            : `Insufficient stock in ${whName} (Available: ${availInSelected}).`
+        );
+        return;
+      }
+    }
+
     try {
       if (movementForm.type === "opening") {
         await InventoryService.adjustStockMovement(movementForm.sku, {
           opening: qty,
-          warehouseId: movementForm.warehouseId
+          warehouseId: targetWhId
         });
       } else if (movementForm.type === "receipt") {
         await InventoryService.adjustStockMovement(movementForm.sku, {
           receiptDelta: qty,
-          warehouseId: movementForm.warehouseId
+          warehouseId: targetWhId
         });
       } else if (movementForm.type === "sent") {
         await InventoryService.adjustStockMovement(movementForm.sku, {
           sentDelta: qty,
-          warehouseId: movementForm.warehouseId
+          warehouseId: targetWhId
         });
       }
 
       setModalSuccess("Stock movement recorded successfully!");
       setTimeout(() => {
         setModalSuccess("");
+        setModalError("");
         setShowModal(false);
         setMovementForm({
           sku: "",
           type: "receipt",
           qty: "",
-          warehouseId: 1,
+          warehouseId: getDefaultWarehouseId(warehouses),
           notes: ""
         });
         loadData();
       }, 600);
     } catch (err) {
       console.error("Failed to record stock movement:", err);
-      alert("Failed to record stock movement in database.");
+      const msg = err?.response?.data?.detail || "Failed to record stock movement in database.";
+      setModalError(msg);
     }
   };
 
@@ -362,6 +416,12 @@ export default function StockRecordPage() {
                           <span className="font-mono text-slate-500">{r.sku}</span>
                           <span className="mx-1.5">•</span>
                           <span>{r.category}</span>
+                          {r.warehouseName && (
+                            <>
+                              <span className="mx-1.5">•</span>
+                              <span className="text-blue-600/80 font-semibold">{r.warehouseName}</span>
+                            </>
+                          )}
                         </div>
                       </td>
 
@@ -470,6 +530,11 @@ export default function StockRecordPage() {
                     <span>{modalSuccess}</span>
                   </div>
                 )}
+                {modalError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                    {modalError}
+                  </div>
+                )}
 
                 <div className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-5 space-y-4">
                   {/* Product Select */}
@@ -480,9 +545,15 @@ export default function StockRecordPage() {
                     <select
                       required
                       value={movementForm.sku}
-                      onChange={(e) =>
-                        setMovementForm({ ...movementForm, sku: e.target.value })
-                      }
+                      onChange={(e) => {
+                        const nextSku = e.target.value;
+                        setModalError("");
+                        setMovementForm((prev) => ({
+                          ...prev,
+                          sku: nextSku,
+                          warehouseId: getDefaultWarehouseId(warehouses, nextSku, prev.type) || prev.warehouseId
+                        }));
+                      }}
                       className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     >
                       <option value="">Choose a product...</option>
@@ -502,9 +573,15 @@ export default function StockRecordPage() {
                       </label>
                       <select
                         value={movementForm.type}
-                        onChange={(e) =>
-                          setMovementForm({ ...movementForm, type: e.target.value })
-                        }
+                        onChange={(e) => {
+                          const nextType = e.target.value;
+                          setModalError("");
+                          setMovementForm((prev) => ({
+                            ...prev,
+                            type: nextType,
+                            warehouseId: getDefaultWarehouseId(warehouses, prev.sku, nextType) || prev.warehouseId
+                          }));
+                        }}
                         className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                       >
                         <option value="receipt">Receipt (+ Inward)</option>
@@ -548,11 +625,14 @@ export default function StockRecordPage() {
                       }
                       className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     >
-                      {warehouses.map((wh) => (
-                        <option key={wh.id} value={wh.id}>
-                          {wh.name}
-                        </option>
-                      ))}
+                      {warehouses.map((wh) => {
+                        const avail = movementForm.sku ? getProductStockInWarehouse(movementForm.sku, wh.id) : null;
+                        return (
+                          <option key={wh.id} value={wh.id}>
+                            {wh.name}{avail !== null ? ` (Stock: ${avail})` : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 

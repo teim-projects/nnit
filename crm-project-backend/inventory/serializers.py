@@ -44,7 +44,7 @@ def _resolve_warehouse(wh_id=None, wh_name=None):
         wh = Warehouse.objects.filter(name=wh_name).first()
         if wh:
             return wh
-    return Warehouse.objects.first()
+    return Warehouse.objects.filter(is_primary=True).first() or Warehouse.objects.first()
 
 
 def _adjust_warehouse_stock(product, warehouse, *, on_hand_delta=0, set_on_hand=None,

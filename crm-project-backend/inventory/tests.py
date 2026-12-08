@@ -68,6 +68,38 @@ class InventoryEndpointsSmokeTest(TestCase):
         self.assertEqual(dup.status_code, 400)
         self.assertIn("name", dup.data)
 
+    def test_stock_adjust_sent_uses_stocked_warehouse_and_blocks_empty_warehouse(self):
+        from .models import WarehouseStock
+        wh2 = Warehouse.objects.create(name="Alpha Depot", code="WH2", is_primary=False)
+        # Receive 18 units in Main (wh)
+        res_in = self.client.post(
+            "/api/inventory/stock/adjust/",
+            {"sku": self.prod.sku, "receiptDelta": 18, "warehouseId": self.wh.id},
+            format="json",
+        )
+        self.assertEqual(res_in.status_code, 200)
+
+        # Sending to an empty warehouse (wh2) when stock is in Main (wh) should return 400
+        res_bad = self.client.post(
+            "/api/inventory/stock/adjust/",
+            {"sku": self.prod.sku, "sentDelta": 10, "warehouseId": wh2.id},
+            format="json",
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.assertEqual(WarehouseStock.objects.filter(product=self.prod).count(), 1)
+
+        # Sending without explicit warehouseId deducts from the stocked warehouse (Main)
+        res_out = self.client.post(
+            "/api/inventory/stock/adjust/",
+            {"sku": self.prod.sku, "sentDelta": 10},
+            format="json",
+        )
+        self.assertEqual(res_out.status_code, 200)
+        self.assertEqual(float(res_out.data["receipt_quantity"]), 18.0)
+        self.assertEqual(float(res_out.data["sent_quantity"]), 10.0)
+        self.assertEqual(float(res_out.data["on_hand_quantity"]), 8.0)
+        self.assertEqual(WarehouseStock.objects.filter(product=self.prod).count(), 1)
+
 
 class InventorySchemaGuardTest(TransactionTestCase):
     def test_schema_guard_repairs_missing_column(self):
