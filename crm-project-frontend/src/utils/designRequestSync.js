@@ -203,11 +203,10 @@ export function writeCachedBackendLeads(leads) {
 }
 
 /**
- * Fetch ALL sent & completed design leads from the backend.
- * 1. Tries fast dedicated /lead/lead/design-requests/ endpoint.
- * 2. If unavailable or slow (e.g. older backend with N+1 queries), streams paginated /lead/lead/
- *    in small batches (page_size=50, falling back to 20 if needed) and invokes onProgress(list)
- *    as each page arrives so the UI updates progressively without timing out.
+ * Fetch ALL sent & completed design leads from the backend cleanly and fast (just like Lead.jsx).
+ * - Uses paginated /lead/lead/?design_only=true&page_size=25 first (no short AbortController timeout
+ *   that causes AbortError on live servers), streaming each page via onProgress as soon as Page 1 arrives.
+ * - Also tries /lead/lead/design-requests/ if paginated query fails/returns 404.
  */
 export async function fetchDesignLeadsFromBackend({ baseApi, token, onProgress } = {}) {
   const rawBase = String(baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
@@ -217,21 +216,9 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token, onProgress }
     return { backendLeads: [], ok: false, error: null };
   }
 
-  const headers = { Authorization: `Bearer ${authToken}` };
-
-  const fetchJsonWithTimeout = async (url, timeoutMs = 15000) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { headers, signal: controller.signal });
-      let data = null;
-      if (res.ok) {
-        data = await res.json();
-      }
-      return { res, data };
-    } finally {
-      clearTimeout(timer);
-    }
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${authToken}`,
   };
 
   // On Windows, localhost can hang on IPv6 ::1 if server only binds IPv4 127.0.0.1
@@ -241,65 +228,50 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token, onProgress }
   }
 
   for (const cleanBase of candidateBases) {
-    // 1. Fast dedicated endpoint returning all design requests (pending + old completed)
+    // 1. Paginated fast fetch (identical pattern to Lead.jsx, small 20-row pages, no premature abort)
     try {
-      const { res: fastRes, data } = await fetchJsonWithTimeout(
-        `${cleanBase}/lead/lead/design-requests/`,
-        15000
-      );
-      if (fastRes.ok) {
-        const list = Array.isArray(data) ? data : data?.results || [];
-        writeCachedBackendLeads(list);
-        if (typeof onProgress === "function") onProgress(list);
-        return { backendLeads: list, ok: true, error: null };
-      }
-      if (fastRes.status === 401 || fastRes.status === 403) {
-        return { backendLeads: [], ok: false, error: `HTTP ${fastRes.status}` };
-      }
-    } catch (err) {
-      // If localhost timed out or refused and we have 127.0.0.1 candidate, try 127.0.0.1 next
-      if (cleanBase !== candidateBases[candidateBases.length - 1] && err?.name === "AbortError") {
-        continue;
-      }
-    }
+      const collected = [];
+      let nextUrl = `${cleanBase}/lead/lead/?design_only=true&page=1&page_size=20`;
+      let pageCount = 0;
+      let paginatedSucceeded = false;
+      const MAX_PAGES = 50;
 
-    // 2. Progressive small-page fallback (page_size=50 -> 20) so older backends never time out on N+1 queries
-    for (const pageSize of [50, 20]) {
-      try {
-        const collected = [];
-        let nextUrl = `${cleanBase}/lead/lead/?design_only=true&page_size=${pageSize}`;
-        let pageCount = 0;
-        const MAX_PAGES = 30;
+      while (nextUrl && pageCount < MAX_PAGES) {
+        pageCount += 1;
+        const res = await fetch(nextUrl, { headers });
 
-        while (nextUrl && pageCount < MAX_PAGES) {
-          pageCount += 1;
-          const { res, data } = await fetchJsonWithTimeout(nextUrl, 20000);
-          if (!res.ok) {
-            const filtered = collected.filter(isBackendLeadDesignRequest);
-            if (filtered.length > 0) writeCachedBackendLeads(filtered);
-            return {
-              backendLeads: filtered,
-              ok: collected.length > 0,
-              error: collected.length > 0 ? null : `HTTP ${res.status}`,
-            };
-          }
-          if (Array.isArray(data)) {
-            collected.push(...data);
-            nextUrl = null;
-          } else {
-            const results = Array.isArray(data?.results) ? data.results : [];
-            collected.push(...results);
-            const filteredSoFar = collected.filter(isBackendLeadDesignRequest);
-            if (typeof onProgress === "function" && filteredSoFar.length > 0) {
-              onProgress(filteredSoFar);
-            }
-            nextUrl = data?.next || null;
-            if (nextUrl && nextUrl.startsWith("/")) {
-              nextUrl = `${cleanBase}${nextUrl}`;
-            }
-          }
+        if (res.status === 401 || res.status === 403) {
+          return { backendLeads: [], ok: false, error: `HTTP ${res.status}` };
         }
 
+        if (!res.ok) {
+          break;
+        }
+
+        paginatedSucceeded = true;
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          collected.push(...data);
+          const filtered = collected.filter(isBackendLeadDesignRequest);
+          if (typeof onProgress === "function" && filtered.length > 0) {
+            onProgress(filtered);
+          }
+          nextUrl = null;
+        } else {
+          const results = Array.isArray(data?.results) ? data.results : [];
+          collected.push(...results);
+          const filteredSoFar = collected.filter(isBackendLeadDesignRequest);
+          if (typeof onProgress === "function" && filteredSoFar.length > 0) {
+            onProgress(filteredSoFar);
+          }
+          nextUrl = data?.next || null;
+          if (nextUrl && nextUrl.startsWith("/")) {
+            nextUrl = `${cleanBase}${nextUrl}`;
+          }
+        }
+      }
+
+      if (paginatedSucceeded) {
         const filtered = collected.filter(isBackendLeadDesignRequest);
         writeCachedBackendLeads(filtered);
         if (typeof onProgress === "function") onProgress(filtered);
@@ -308,22 +280,39 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token, onProgress }
           ok: true,
           error: null,
         };
-      } catch (err) {
-        const isAbort = err?.name === "AbortError";
-        if (isAbort && pageSize === 50) {
-          // Retry with smaller page size (20) before failing
-          continue;
-        }
-        if (cleanBase !== candidateBases[candidateBases.length - 1]) {
-          break;
-        }
-        console.warn("Backend lead fetch failed, using cached/local requests:", err);
-        return {
-          backendLeads: [],
-          ok: false,
-          error: isAbort ? "Server is taking too long to respond" : err?.message || "Network error",
-        };
       }
+    } catch (err) {
+      if (cleanBase !== candidateBases[candidateBases.length - 1]) {
+        continue;
+      }
+      console.warn("Paginated lead fetch failed, trying design-requests endpoint:", err);
+    }
+
+    // 2. Fallback to dedicated /lead/lead/design-requests/ endpoint (no short abort)
+    try {
+      const fastRes = await fetch(`${cleanBase}/lead/lead/design-requests/`, { headers });
+      if (fastRes.ok) {
+        const data = await fastRes.json();
+        const list = Array.isArray(data) ? data : data?.results || [];
+        writeCachedBackendLeads(list);
+        if (typeof onProgress === "function") onProgress(list);
+        return { backendLeads: list, ok: true, error: null };
+      }
+      return {
+        backendLeads: [],
+        ok: false,
+        error: `HTTP ${fastRes.status}`,
+      };
+    } catch (err) {
+      if (cleanBase !== candidateBases[candidateBases.length - 1]) {
+        continue;
+      }
+      console.warn("Backend lead fetch failed, using cached/local requests:", err);
+      return {
+        backendLeads: [],
+        ok: false,
+        error: err?.message || "Network error",
+      };
     }
   }
 

@@ -342,6 +342,23 @@ class LeadViewSet(viewsets.ModelViewSet):
             return DesignRequestLeadSerializer
         return super().get_serializer_class()
 
+    @action(detail=True, methods=['get'], url_path='customer-layout', permission_classes=[IsAuthenticated])
+    def customer_layout_download(self, request, pk=None):
+        """Serve inline customer_layout_url data URI on demand without bloating list payloads."""
+        import base64
+        from django.http import HttpResponse
+        lead = self.get_object()
+        val = lead.customer_layout_url or ""
+        if val.startswith("data:") and ";base64," in val:
+            header, b64data = val.split(";base64,", 1)
+            mime = header.replace("data:", "") or "application/octet-stream"
+            raw = base64.b64decode(b64data)
+            resp = HttpResponse(raw, content_type=mime)
+            fname = lead.customer_layout_name or f"layout_{lead.id}"
+            resp["Content-Disposition"] = f'inline; filename="{fname}"'
+            return resp
+        return Response({"customer_layout_url": val})
+
     @action(detail=False, methods=['get'], url_path='design-requests', permission_classes=[IsAuthenticated])
     def design_requests(self, request):
         """
@@ -368,6 +385,7 @@ class LeadViewSet(viewsets.ModelViewSet):
             lead_management.objects
             .select_related('customer', 'assign_to', 'creatd_by')
             .prefetch_related('followups')
+            .defer('qualifying_answers', 'lead_source_input')
             .filter(self._design_request_q())
             .order_by('-updated_at', '-created_at', '-id')
         )

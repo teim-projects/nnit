@@ -331,6 +331,7 @@ class DesignRequestLeadSerializer(serializers.ModelSerializer):
     assign_to_details = DesignRequestUserSerializer(source="assign_to", read_only=True)
     creatd_by_details = DesignRequestUserSerializer(source="creatd_by", read_only=True)
     followups = DesignRequestFollowUpSerializer(many=True, read_only=True)
+    customer_layout_url = serializers.SerializerMethodField()
 
     class Meta:
         model = lead_management
@@ -365,3 +366,11 @@ class DesignRequestLeadSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_customer_layout_url(self, obj):
+        val = obj.customer_layout_url or ""
+        if val.startswith("data:") and len(val) > 16384:
+            request = self.context.get("request")
+            rel = f"/lead/lead/{obj.id}/customer-layout/"
+            return request.build_absolute_uri(rel) if request else rel
+        return val
