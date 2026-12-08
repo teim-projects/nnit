@@ -21,7 +21,8 @@ import {
   FiFilter,
   FiInfo,
   FiPrinter,
-  FiRepeat
+  FiRepeat,
+  FiRefreshCw
 } from "react-icons/fi";
 import { MdRemoveRedEye, MdEdit, MdDelete } from "react-icons/md";
 import { IoLogoWhatsapp } from "react-icons/io5";
@@ -34,50 +35,43 @@ import DesignerUploadModal from "../components/designer/DesignerUploadModal";
 import SalesRevisionModal from "../components/designer/SalesRevisionModal";
 import DesignVersionHistoryModal from "../components/designer/DesignVersionHistoryModal";
 import { triggerFileDownload, safeSaveDesignRequests } from "../utils/designFileStorage";
-import { getCurrentUserDisplayName, healDesignRequests, isRequestOwnedByUser, isSameDesignRequest } from "../utils/auth";
+import { getCurrentUserDisplayName, getStoredToken, isRequestOwnedByUser, isSameDesignRequest } from "../utils/auth";
+import {
+  fetchDesignLeadsFromBackend,
+  mergeDesignRequests,
+  readLocalDesignRequests
+} from "../utils/designRequestSync";
 
 export default function DesignManagement() {
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
-  const token = localStorage.getItem("access") || "";
+  const token = getStoredToken();
 
-  const { canView, canCreate, canEdit, canDelete, isLoading: loadingUser } = useModulePermissions("design_drawings");
+  const { canView, isLoading: loadingUser } = useModulePermissions("design_drawings");
   const { userRole, userData, userName, isSuperUser } = useUserRole(BASE_API);
   const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").toLowerCase();
-  const isSuper = isSuperUser || activeRole === "admin" || activeRole === "superadmin";
+  const isSuper =
+    isSuperUser ||
+    localStorage.getItem("user_is_superuser") === "true" ||
+    activeRole === "admin" ||
+    activeRole === "superadmin" ||
+    activeRole === "sub-admin";
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") || "sales";
+  const initialTab = searchParams.get("tab") || (activeRole === "designer" ? "designer" : "sales");
   const sendParam = searchParams.get("send");
-  const leadIdParam = searchParams.get("leadId");
 
   // Logged-in User Profile & Role
-  const currentUserEmail = localStorage.getItem("user_email") || "";
   const currentUserName = getCurrentUserDisplayName();
-  const [currentRole, setCurrentRole] = useState(localStorage.getItem("user_role") || "sales");
+  const currentRole = activeRole;
 
   // Active Tab
   const [activeTab, setActiveTab] = useState(initialTab);
-
-  // Available leads for dropdown pre-fill
-  const [availableLeads, setAvailableLeads] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-
-  // Deduplicate and clean design requests in localStorage
-  const getDeduplicatedRequests = () => {
-    const saved = localStorage.getItem("nnit_design_requests");
-    if (!saved) return [];
-    try {
-      const raw = JSON.parse(saved);
-      if (!Array.isArray(raw)) return [];
-      return raw;
-    } catch {
-      return [];
-    }
-  };
 
   // Clear all design requests from storage
   const handleClearAllRequests = () => {
@@ -99,247 +93,39 @@ export default function DesignManagement() {
     });
   };
 
-  // Design Requests State (Persistent in localStorage)
-  const [designRequests, setDesignRequests] = useState(() => getDeduplicatedRequests());
+  // Design Requests State (loaded from localStorage immediately, then merged with backend)
+  const [designRequests, setDesignRequests] = useState(() => readLocalDesignRequests());
 
-  // Helper to extract & compile site requirements from lead + all its followups
-  const compileLeadRequirements = useCallback((lead) => {
-    if (!lead) return "";
-
-    const parts = [];
-
-    const mainReq = lead.site_requirement || lead.requirements_details || "";
-    if (mainReq.trim()) {
-      parts.push(`• Site Specs: ${mainReq.trim()}`);
-    }
-
-    const followups = lead.followups || [];
-    followups.forEach((fu, i) => {
-      const details = [];
-
-      if (fu.requirement_info) {
-        const ri = fu.requirement_info;
-        const dims = [ri.site_length, ri.site_width, ri.site_height].filter(Boolean).join(" × ");
-        if (dims) details.push(`Dimensions: ${dims} ft`);
-        if (ri.preferred_parking_type) details.push(`Type: ${ri.preferred_parking_type}`);
-        if (ri.automation_needed !== undefined || ri.automation_required !== undefined) {
-          details.push(`Automation: ${ri.automation_needed || ri.automation_required ? "Yes" : "No"}`);
-        }
-        if (ri.cars_capacity || ri.cars_required) details.push(`Cars: ${ri.cars_capacity || ri.cars_required}`);
-      }
-
-      if (fu.qualifying_info) {
-        const qi = fu.qualifying_info;
-        if (qi.cars_required) details.push(`Cars: ${qi.cars_required}`);
-        if (qi.car_type) details.push(`Car Type: ${qi.car_type}`);
-        if (qi.pit_possible) details.push(`Pit: ${qi.pit_possible}`);
-        if (qi.basement_available) details.push(`Basement: ${qi.basement_available}`);
-        if (qi.site_challenges) details.push(`Challenges: ${qi.site_challenges}`);
-      }
-
-      if (fu.followup_summary) details.push(`Summary: ${fu.followup_summary}`);
-      if (fu.discussion_notes) details.push(`Notes: ${fu.discussion_notes}`);
-      if (fu.remarks) details.push(`Remarks: ${fu.remarks}`);
-
-      if (details.length > 0) {
-        parts.push(`• Followup: ${details.join(" | ")}`);
-      }
-    });
-
-    return parts.join("\n") || "Site Entrance CAD Layout & Specifications";
-  }, []);
-
-  // Sync from backend database + localStorage on mount and events WITH STRICT DEDUPLICATION
+  // Sync all sent + old completed requests from backend database + localStorage
   const fetchAllRequests = useCallback(async () => {
-    let localReqs = getDeduplicatedRequests();
-    let apiLeads = [];
-    const token = localStorage.getItem("access");
-    const BASE_API = import.meta.env.VITE_BASE_API_URL;
-
-    if (token && BASE_API) {
-      try {
-        const res = await fetch(`${BASE_API}/lead/lead/?page_size=500`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          apiLeads = Array.isArray(data) ? data : data.results || [];
-          setAvailableLeads(apiLeads);
-        }
-      } catch (err) {
-        console.warn("Backend fetch failed, using local storage", err);
-      }
+    setLoading(true);
+    try {
+      const localReqs = readLocalDesignRequests();
+      const { backendLeads } = await fetchDesignLeadsFromBackend({
+        baseApi: BASE_API,
+        token: getStoredToken(),
+      });
+      const merged = mergeDesignRequests({
+        backendLeads,
+        localReqs,
+        currentRole,
+        currentUserName,
+      });
+      setDesignRequests(merged);
+    } catch (err) {
+      console.error("Error loading design requests:", err);
+      setDesignRequests(
+        mergeDesignRequests({
+          backendLeads: [],
+          localReqs: readLocalDesignRequests(),
+          currentRole,
+          currentUserName,
+        })
+      );
+    } finally {
+      setLoading(false);
     }
-
-    const deduplicatedList = [];
-    const seenKeys = new Set();
-
-    // 1. Add LocalStorage requests first (ONLY IF EXPLICITLY SENT BY SALES PERSON)
-    localReqs.forEach(r => {
-      const isSent = r.is_sent === 1 || r.is_sent === true || r.is_sent === "1" || r.is_sent === "true";
-      if (!isSent) return; // Skip unsent leads
-
-      const key = (r.leadId && r.leadId !== "null" && r.leadId !== "undefined")
-        ? `lead-${r.leadId}`
-        : String(r.id || r.reqNo || "");
-      if (key && !seenKeys.has(key.toLowerCase())) {
-        seenKeys.add(key.toLowerCase());
-        if (r.id) seenKeys.add(String(r.id).toLowerCase());
-        if (r.reqNo) seenKeys.add(String(r.reqNo).toLowerCase());
-        if (r.leadId && r.leadId !== "null" && r.leadId !== "undefined") {
-          seenKeys.add(`lead-${r.leadId}`.toLowerCase());
-          seenKeys.add(`ds-${r.leadId}`.toLowerCase());
-        }
-
-        const clientName = r.clientCoName || r.customerName || "Unknown Customer";
-        const contactPerson = r.contactPerson || r.contact_person_name || "—";
-        const contactNumber = r.contactNumber || r.contact_person_number || "—";
-        const projName = r.projectName || r.companyName || "N/A";
-        const projLoc = r.projectAddress || r.location || "N/A";
-        const reqs = r.requirements || "Site Entrance CAD Drawing & Specs";
-        const qty = r.quantity || "As per STD";
-        const rmk = r.remark || "-";
-        const salesPerson = (r.salesPersonName && r.salesPersonName !== "Sales Person")
-          ? r.salesPersonName
-          : (currentRole === "sales" ? currentUserName : (r.salesPersonName || "Sales Person"));
-        const sentDt = r.sentDate || new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-
-        deduplicatedList.push({
-          ...r,
-          id: r.id || `DS-${r.leadId || Math.floor(100 + Math.random() * 900)}`,
-          reqNo: r.reqNo || r.id || `DS-${r.leadId || 101}`,
-          leadId: r.leadId,
-          salutation: r.salutation || (clientName.startsWith("M/s.") ? "M/s." : "M/s."),
-          clientCoName: clientName,
-          customerName: clientName,
-          projectName: projName,
-          companyName: projName,
-          projectAddress: projLoc,
-          location: projLoc,
-          contactPersonSalutation: r.contactPersonSalutation || (contactPerson.startsWith("MS.") ? "MS." : "MS."),
-          contactPerson: contactPerson,
-          contactNumber: contactNumber,
-          requirements: reqs,
-          quantity: qty,
-          remark: rmk,
-          customerLayoutName: r.customerLayoutName || "",
-          customerLayoutUrl: r.customerLayoutUrl || "",
-          salesPersonName: salesPerson,
-          salesPersonEmail: r.salesPersonEmail || "sales@nnit.com",
-          sentDate: sentDt,
-          status: r.status || "pending_drawing",
-          is_sent: 1,
-          is_received: r.is_received ?? 0,
-          current_version: r.current_version || (r.versions?.length || 1),
-          versions: r.versions || [],
-          drawingFiles: r.drawingFiles || [],
-          change_notes: r.change_notes || "",
-          drawingTitle: r.drawingTitle || "",
-          drawingSpecs: r.drawingSpecs || "",
-          fileName: r.fileName || "",
-          fileType: r.fileType || "autocad",
-          drawingUrl: r.drawingUrl || "",
-          designerNotes: r.designerNotes || ""
-        });
-      }
-    });
-
-    // 2. Add API Leads ONLY IF l.is_sent is True/1 (Explicitly Sent by Sales Person)
-    apiLeads.forEach(l => {
-      const isSent = l.is_sent === true || l.is_sent === 1 || l.is_sent === "true" || l.is_sent === "1" || l.cad_file || l.customer_layout;
-      if (!isSent) return; // Skip leads that Sales Person has NOT sent to designer!
-
-      const idKey = String(l.id).toLowerCase();
-      const drKey = `lead-${l.id}`.toLowerCase();
-      const dsKey = `ds-${l.id}`.toLowerCase();
-
-      if (!seenKeys.has(idKey) && !seenKeys.has(drKey) && !seenKeys.has(dsKey)) {
-        seenKeys.add(idKey);
-        seenKeys.add(drKey);
-        seenKeys.add(dsKey);
-
-        const coName = l.company_name || l.customer_name || l.customer?.name || "Client";
-        const contactPerson = l.contact_person_name || l.customer_name || "Contact";
-        const contactNumber = l.contact_person_number || l.customer_contact || l.customer?.contact_number || "—";
-        const proj = l.project_name || l.company_name || "N/A";
-        const loc = l.site_location || l.project_adderess || l.customer_address || l.customer?.site_address || "N/A";
-        const reqs = compileLeadRequirements(l);
-        const custLayoutName = l.customer_layout_name || l.cad_file_name || "";
-        const custLayoutUrl = l.customer_layout_url || l.customer_layout || l.cad_file || "";
-        const salesPerson = l.assign_to_details?.full_name || l.assigned_to_details?.username || l.created_by_details?.full_name || "Sales Person";
-        const sentDt = l.created_at ? new Date(l.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : (l.date || "Recent");
-
-        deduplicatedList.push({
-          id: `LEAD-${l.id}`,
-          reqNo: `DS-${l.id}`,
-          leadId: l.id,
-          salutation: coName.startsWith("M/s.") ? "M/s." : "M/s.",
-          clientCoName: coName.startsWith("M/s.") ? coName : `M/s. ${coName}`,
-          customerName: coName.startsWith("M/s.") ? coName : `M/s. ${coName}`,
-          projectName: proj,
-          companyName: proj,
-          projectAddress: loc,
-          location: loc,
-          contactPersonSalutation: contactPerson.startsWith("MS.") ? "MS." : "MS.",
-          contactPerson: contactPerson.startsWith("MS.") || contactPerson.startsWith("Mr.") ? contactPerson : `MS. ${contactPerson}`,
-          contactNumber: contactNumber,
-          requirements: reqs,
-          quantity: "As per STD",
-          remark: l.remarks || "-",
-          customerLayoutName: custLayoutName,
-          customerLayoutUrl: custLayoutUrl,
-          salesPersonName: salesPerson,
-          salesPersonEmail: l.assign_to_details?.email || "sales@nnit.com",
-          sentDate: sentDt,
-          status: l.cad_file || l.is_received ? "drawing_completed" : "pending_drawing",
-          is_sent: 1,
-          is_received: l.is_received || l.cad_file ? 1 : 0,
-          current_version: 1,
-          versions: [],
-          drawingFiles: [],
-          change_notes: "",
-          drawingTitle: l.cad_file_name || "",
-          drawingSpecs: "",
-          fileName: l.cad_file_name || "",
-          fileType: "autocad",
-          drawingUrl: l.cad_file || "",
-          designerNotes: ""
-        });
-      }
-    });
-
-    // If completely empty, seed sample request matching user's slip
-    if (deduplicatedList.length === 0) {
-      const sample = {
-        id: "DS-101",
-        reqNo: "DS-101",
-        salutation: "M/s.",
-        clientCoName: "M/s. Shree Associate",
-        customerName: "M/s. Shree Associate",
-        projectName: "Avdhut Residency",
-        projectAddress: "Guruwar peth",
-        location: "Guruwar peth",
-        contactPersonSalutation: "MS.",
-        contactPerson: "MS. Jigar Patel",
-        contactNumber: "9890907870",
-        requirements: "2DP101 STACK & 3DP304 STACK & CANTILEVER CP401",
-        quantity: "As per STD",
-        remark: "-",
-        customerLayoutName: "",
-        customerLayoutUrl: "",
-        salesPersonName: "Pravin Dare",
-        salesPersonEmail: "pravin123@gmail.com",
-        sentDate: new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }),
-        status: "pending_drawing",
-        is_sent: 1,
-        is_received: 0,
-      };
-      deduplicatedList.push(sample);
-      localStorage.setItem("nnit_design_requests", JSON.stringify([sample]));
-    }
-
-    setDesignRequests(deduplicatedList);
-  }, [compileLeadRequirements]);
+  }, [BASE_API, currentRole, currentUserName]);
 
   useEffect(() => {
     fetchAllRequests();
@@ -378,7 +164,7 @@ export default function DesignManagement() {
   // Sales Person / Staff: in Sales tab sees ONLY requests they created/sent
   const filteredRequests = useMemo(() => {
     return designRequests.filter(r => {
-      if (activeTab === "sales" && !isSuper) {
+      if (activeTab === "sales" && !isSuper && activeRole !== "designer") {
         const isMine = isRequestOwnedByUser(r, { userRole, isSuperUser, userName, userData });
         if (!isMine) return false;
       }
@@ -405,13 +191,13 @@ export default function DesignManagement() {
 
       return matchSearch && matchStatus;
     });
-  }, [designRequests, searchQuery, statusFilter, activeTab, isSuper, userRole, isSuperUser, userName, userData]);
+  }, [designRequests, searchQuery, statusFilter, activeTab, isSuper, activeRole, userRole, isSuperUser, userName, userData]);
 
   // Metric Counts (Calculated for accessible requests)
   const accessibleRequestsForMetrics = useMemo(() => {
-    if (isSuper) return designRequests;
+    if (isSuper || activeRole === "designer") return designRequests;
     return designRequests.filter(r => isRequestOwnedByUser(r, { userRole, isSuperUser, userName, userData }));
-  }, [designRequests, isSuper, userRole, isSuperUser, userName, userData]);
+  }, [designRequests, isSuper, activeRole, userRole, isSuperUser, userName, userData]);
 
   const metrics = useMemo(() => {
     const list = accessibleRequestsForMetrics;
@@ -502,17 +288,6 @@ export default function DesignManagement() {
     });
   };
 
-  // Helper Badge for File Types
-  const renderFileTypeBadge = (fileType, fileName) => {
-    if (fileType === "autocad" || fileName?.endsWith(".dwg") || fileName?.endsWith(".dxf")) {
-      return <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold text-[10px] uppercase border border-blue-200">📐 DWG</span>;
-    }
-    if (fileType === "pdf" || fileName?.endsWith(".pdf")) {
-      return <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold text-[10px] uppercase border border-rose-200">📄 PDF</span>;
-    }
-    return <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] uppercase border border-emerald-200">🖼 Layout</span>;
-  };
-
   if (!loadingUser && !canView) {
     return (
       <Base title="Design Drawings">
@@ -543,6 +318,15 @@ export default function DesignManagement() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              onClick={fetchAllRequests}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 rounded-xl transition cursor-pointer shadow-2xs"
+              title="Refresh design requests"
+            >
+              <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-600" : ""}`} />
+              <span>Refresh</span>
+            </button>
+
             {designRequests.length > 0 && (
               <button
                 onClick={handleClearAllRequests}
@@ -631,18 +415,24 @@ export default function DesignManagement() {
             <span className="text-xs text-slate-400 font-bold uppercase flex items-center gap-1">
               <FiFilter className="w-3.5 h-3.5" /> Filter:
             </span>
-            <div className="flex items-center bg-slate-100/80 p-1 rounded-xl gap-1">
+            <div className="flex items-center bg-slate-100/80 p-1 rounded-xl gap-1 flex-wrap">
               <button
                 onClick={() => setStatusFilter("all")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${statusFilter === "all" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"}`}
               >
-                All ({designRequests.length})
+                All ({metrics.total})
               </button>
               <button
                 onClick={() => setStatusFilter("pending")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${statusFilter === "pending" ? "bg-amber-500 text-white shadow-2xs" : "text-slate-500 hover:text-slate-800"}`}
               >
                 Pending ({metrics.pending})
+              </button>
+              <button
+                onClick={() => setStatusFilter("revision")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${statusFilter === "revision" ? "bg-purple-600 text-white shadow-2xs" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                Revisions ({metrics.revisions})
               </button>
               <button
                 onClick={() => setStatusFilter("completed")}
@@ -931,6 +721,15 @@ export default function DesignManagement() {
                         </tr>
                       );
                     })
+                  ) : loading ? (
+                    <tr>
+                      <td colSpan={11} className="py-12 text-center text-slate-400 font-semibold">
+                        <div className="flex flex-col items-center gap-2">
+                          <FiRefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                          <span>Loading design requests...</span>
+                        </div>
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td colSpan={11} className="py-12 text-center text-slate-400 font-medium">
@@ -1150,6 +949,15 @@ export default function DesignManagement() {
                         </tr>
                       );
                     })
+                  ) : loading ? (
+                    <tr>
+                      <td colSpan={11} className="py-12 text-center text-slate-400 font-semibold">
+                        <div className="flex flex-col items-center gap-2">
+                          <FiRefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                          <span>Loading design requests...</span>
+                        </div>
+                      </td>
+                    </tr>
                   ) : (
                     <tr>
                       <td colSpan={11} className="py-12 text-center text-slate-400 font-medium">

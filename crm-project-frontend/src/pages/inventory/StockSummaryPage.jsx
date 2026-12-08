@@ -37,15 +37,17 @@ export default function StockSummaryPage() {
   const loadData = async () => {
     setIsRefreshing(true);
     try {
-      const [whList, catList, data, unFiltered] = await Promise.all([
+      const results = await Promise.allSettled([
         InventoryService.getWarehouses(),
         InventoryService.getCategories(),
         InventoryService.getStockSummary(warehouseFilter, categoryFilter, statusFilter, search),
         InventoryService.getStockSummary(warehouseFilter, categoryFilter, "all", "")
       ]);
-      setWarehouses(whList);
-      setCategories(catList);
-      setStockList(data);
+      const val = (idx) => (results[idx]?.status === "fulfilled" ? results[idx].value || [] : []);
+      const unFiltered = val(3);
+      setWarehouses(val(0));
+      setCategories(val(1));
+      setStockList(val(2));
       setAllStockList(unFiltered);
 
       // Pop off alert modal automatically on initial page visit if low stock items exist

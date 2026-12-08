@@ -36,7 +36,7 @@ export default function StockRecordPage() {
   const loadData = async () => {
     setIsRefreshing(true);
     try {
-      const [catList, whList, prodList, data] = await Promise.all([
+      const results = await Promise.allSettled([
         InventoryService.getCategories(),
         InventoryService.getWarehouses(),
         InventoryService.getProducts(),
@@ -48,10 +48,12 @@ export default function StockRecordPage() {
           "all"
         )
       ]);
-      setCategories(catList);
+      const val = (idx) => (results[idx]?.status === "fulfilled" ? results[idx].value || [] : []);
+      const whList = val(1);
+      setCategories(val(0));
       setWarehouses(whList);
-      setProducts(prodList);
-      setRecords(data);
+      setProducts(val(2));
+      setRecords(val(3));
       if (whList.length > 0 && !movementForm.warehouseId) {
         setMovementForm((prev) => ({ ...prev, warehouseId: whList[0].id }));
       }

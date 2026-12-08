@@ -46,14 +46,14 @@ export default function InventoryReportsPage() {
   useEffect(() => {
     const fetchAll = async () => {
       try {
-        const [prodList, venList, poList] = await Promise.all([
+        const results = await Promise.allSettled([
           InventoryService.getProducts(),
           InventoryService.getVendors(),
           InventoryService.getPurchaseOrders()
         ]);
-        setProducts(prodList);
-        setVendors(venList);
-        setPos(poList);
+        if (results[0].status === "fulfilled") setProducts(results[0].value || []);
+        if (results[1].status === "fulfilled") setVendors(results[1].value || []);
+        if (results[2].status === "fulfilled") setPos(results[2].value || []);
       } catch (err) {
         console.error("Failed to load inventory reports:", err);
       }

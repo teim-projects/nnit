@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   FiUpload,
   FiFileText,
@@ -29,19 +28,22 @@ import DesignerSlipModal from "../components/designer/DesignerSlipModal";
 import DesignerUploadModal from "../components/designer/DesignerUploadModal";
 import DesignVersionHistoryModal from "../components/designer/DesignVersionHistoryModal";
 import { triggerFileDownload } from "../utils/designFileStorage";
-import { getCurrentUserDisplayName, healDesignRequests } from "../utils/auth";
+import { getCurrentUserDisplayName, getStoredToken } from "../utils/auth";
+import {
+  fetchDesignLeadsFromBackend,
+  mergeDesignRequests,
+  readLocalDesignRequests
+} from "../utils/designRequestSync";
 
 export default function DesignerQueue() {
-  const { canView, canCreate, canEdit, canDelete, isLoading: loadingUser } = useModulePermissions("designer_queue");
-  const navigate = useNavigate();
+  const { canView, isLoading: loadingUser } = useModulePermissions("designer_queue");
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
-  const token = localStorage.getItem("access") || "";
+  const token = getStoredToken();
 
   const currentRole = (localStorage.getItem("user_role") || "designer").toLowerCase();
-  const currentUserName = localStorage.getItem("user_name") || "Designer User";
 
   const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
@@ -54,219 +56,36 @@ export default function DesignerQueue() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Helper to extract & compile site requirements from lead + all its followups
-  const compileLeadRequirements = useCallback((lead) => {
-    if (!lead) return "";
-
-    const parts = [];
-
-    const mainReq = lead.site_requirement || lead.requirements_details || "";
-    if (mainReq.trim()) {
-      parts.push(`• Site Specs: ${mainReq.trim()}`);
-    }
-
-    const followups = lead.followups || [];
-    followups.forEach((fu, i) => {
-      const details = [];
-
-      if (fu.requirement_info) {
-        const ri = fu.requirement_info;
-        const dims = [ri.site_length, ri.site_width, ri.site_height].filter(Boolean).join(" × ");
-        if (dims) details.push(`Dimensions: ${dims} ft`);
-        if (ri.preferred_parking_type) details.push(`Type: ${ri.preferred_parking_type}`);
-        if (ri.automation_needed !== undefined || ri.automation_required !== undefined) {
-          details.push(`Automation: ${ri.automation_needed || ri.automation_required ? "Yes" : "No"}`);
-        }
-        if (ri.cars_capacity || ri.cars_required) details.push(`Cars: ${ri.cars_capacity || ri.cars_required}`);
-      }
-
-      if (fu.qualifying_info) {
-        const qi = fu.qualifying_info;
-        if (qi.cars_required) details.push(`Cars: ${qi.cars_required}`);
-        if (qi.car_type) details.push(`Car Type: ${qi.car_type}`);
-        if (qi.pit_possible) details.push(`Pit: ${qi.pit_possible}`);
-        if (qi.basement_available) details.push(`Basement: ${qi.basement_available}`);
-        if (qi.site_challenges) details.push(`Challenges: ${qi.site_challenges}`);
-      }
-
-      if (fu.followup_summary) details.push(`Summary: ${fu.followup_summary}`);
-      if (fu.discussion_notes) details.push(`Notes: ${fu.discussion_notes}`);
-      if (fu.remarks) details.push(`Remarks: ${fu.remarks}`);
-
-      if (details.length > 0) {
-        parts.push(`• Followup: ${details.join(" | ")}`);
-      }
-    });
-
-    return parts.join("\n") || "Site Entrance CAD Layout & Specifications";
-  }, []);
-
   // Load and merge requests from backend API + localStorage WITH PROPER DEDUPLICATION
   const fetchQueueData = useCallback(async () => {
     setLoading(true);
-    let apiLeads = [];
-    if (token && BASE_API) {
-      try {
-        const res = await fetch(`${BASE_API}/lead/lead/?page_size=500`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          apiLeads = Array.isArray(data) ? data : data.results || [];
-        }
-      } catch (e) {
-        console.warn("Backend fetch failed, using local storage requests", e);
-      }
-    }
-
-    // Read localStorage requests
-    let localReqs = [];
     try {
-      localReqs = JSON.parse(localStorage.getItem("nnit_design_requests") || "[]");
-    } catch {
-      localReqs = [];
+      const localReqs = readLocalDesignRequests();
+      const { backendLeads } = await fetchDesignLeadsFromBackend({
+        baseApi: BASE_API,
+        token: getStoredToken(),
+      });
+      const merged = mergeDesignRequests({
+        backendLeads,
+        localReqs,
+        currentRole,
+        currentUserName: getCurrentUserDisplayName(),
+      });
+      setRequests(merged);
+    } catch (err) {
+      console.error("Failed to fetch Designer Queue data:", err);
+      setRequests(
+        mergeDesignRequests({
+          backendLeads: [],
+          localReqs: readLocalDesignRequests(),
+          currentRole,
+          currentUserName: getCurrentUserDisplayName(),
+        })
+      );
+    } finally {
+      setLoading(false);
     }
-
-    // Strict deduplication by leadId / unique ID / customerName
-    const deduplicatedList = [];
-    const seenKeys = new Set();
-
-    // 1. Process LocalStorage requests first (ONLY IF EXPLICITLY SENT BY SALES PERSON)
-    localReqs.forEach(r => {
-      const isSent = r.is_sent === 1 || r.is_sent === true || r.is_sent === "1" || r.is_sent === "true";
-      if (!isSent) return; // Skip unsent leads
-
-      const key = (r.leadId && r.leadId !== "null" && r.leadId !== "undefined")
-        ? `lead-${r.leadId}`
-        : String(r.id || r.reqNo || "");
-      if (key && !seenKeys.has(key.toLowerCase())) {
-        seenKeys.add(key.toLowerCase());
-        if (r.id) seenKeys.add(String(r.id).toLowerCase());
-        if (r.reqNo) seenKeys.add(String(r.reqNo).toLowerCase());
-        if (r.leadId && r.leadId !== "null" && r.leadId !== "undefined") {
-          seenKeys.add(`lead-${r.leadId}`.toLowerCase());
-          seenKeys.add(`ds-${r.leadId}`.toLowerCase());
-        }
-
-        const clientName = r.clientCoName || r.customerName || "Unknown Customer";
-        const contactPerson = r.contactPerson || r.contact_person_name || "—";
-        const contactNumber = r.contactNumber || r.contact_person_number || "—";
-        const projName = r.projectName || r.companyName || "N/A";
-        const projLoc = r.projectAddress || r.location || "N/A";
-        const reqs = r.requirements || "Site Entrance CAD Drawing & Specs";
-        const qty = r.quantity || "As per STD";
-        const rmk = r.remark || "-";
-        const salesPerson = (r.salesPersonName && r.salesPersonName !== "Sales Person")
-          ? r.salesPersonName
-          : (currentRole === "sales" ? getCurrentUserDisplayName() : (r.salesPersonName || "Sales Person"));
-        const sentDt = r.sentDate || new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-
-        deduplicatedList.push({
-          ...r,
-          id: r.id || `DS-${r.leadId || 101}`,
-          reqNo: r.reqNo || r.id || `DS-${r.leadId || 101}`,
-          leadId: r.leadId,
-          salutation: r.salutation || (clientName.startsWith("M/s.") ? "M/s." : "M/s."),
-          clientCoName: clientName,
-          customerName: clientName,
-          projectName: projName,
-          companyName: projName,
-          projectAddress: projLoc,
-          location: projLoc,
-          contactPersonSalutation: r.contactPersonSalutation || (contactPerson.startsWith("MS.") ? "MS." : "MS."),
-          contactPerson: contactPerson,
-          contactNumber: contactNumber,
-          salesPersonName: salesPerson,
-          salesPersonEmail: r.salesPersonEmail || "sales@nnit.com",
-          requirements: reqs,
-          quantity: qty,
-          remark: rmk,
-          customerLayoutName: r.customerLayoutName || "",
-          customerLayoutUrl: r.customerLayoutUrl || "",
-          sentDate: sentDt,
-          status: r.status || "pending_drawing",
-          is_sent: 1,
-          is_received: r.is_received ?? 0,
-          current_version: r.current_version || (r.versions?.length || 1),
-          versions: r.versions || [],
-          drawingFiles: r.drawingFiles || [],
-          change_notes: r.change_notes || "",
-          drawingTitle: r.drawingTitle || "",
-          drawingSpecs: r.drawingSpecs || "",
-          fileName: r.fileName || "",
-          fileType: r.fileType || "autocad",
-          drawingUrl: r.drawingUrl || "",
-          designerNotes: r.designerNotes || ""
-        });
-      }
-    });
-
-    // 2. Add backend leads ONLY IF l.is_sent is True/1 (Explicitly Sent by Sales Person)
-    apiLeads.forEach(l => {
-      const isSent = l.is_sent === true || l.is_sent === 1 || l.is_sent === "true" || l.is_sent === "1" || l.cad_file || l.customer_layout;
-      if (!isSent) return; // Skip leads that Sales Person has NOT sent to designer!
-
-      const idKey = String(l.id).toLowerCase();
-      const drKey = `lead-${l.id}`.toLowerCase();
-      const dsKey = `ds-${l.id}`.toLowerCase();
-
-      if (!seenKeys.has(idKey) && !seenKeys.has(drKey) && !seenKeys.has(dsKey)) {
-        seenKeys.add(idKey);
-        seenKeys.add(drKey);
-        seenKeys.add(dsKey);
-
-        const coName = l.company_name || l.customer_name || l.customer?.name || "Client";
-        const contactPerson = l.contact_person_name || l.customer_name || "Contact";
-        const contactNumber = l.contact_person_number || l.customer_contact || l.customer?.contact_number || "—";
-        const proj = l.project_name || l.company_name || "N/A";
-        const loc = l.site_location || l.project_adderess || l.customer_address || l.customer?.site_address || "N/A";
-        const reqs = compileLeadRequirements(l);
-        const custLayoutName = l.customer_layout_name || l.cad_file_name || "";
-        const custLayoutUrl = l.customer_layout_url || l.customer_layout || l.cad_file || "";
-        const salesPerson = l.assign_to_details?.full_name || l.assigned_to_details?.username || l.created_by_details?.full_name || "Sales Person";
-        const sentDt = l.created_at ? new Date(l.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : (l.date || "Recent");
-
-        deduplicatedList.push({
-          id: `LEAD-${l.id}`,
-          reqNo: `DS-${l.id}`,
-          leadId: l.id,
-          salutation: coName.startsWith("M/s.") ? "M/s." : "M/s.",
-          clientCoName: coName.startsWith("M/s.") ? coName : `M/s. ${coName}`,
-          customerName: coName.startsWith("M/s.") ? coName : `M/s. ${coName}`,
-          projectName: proj,
-          companyName: proj,
-          projectAddress: loc,
-          location: loc,
-          contactPersonSalutation: contactPerson.startsWith("MS.") ? "MS." : "MS.",
-          contactPerson: contactPerson.startsWith("MS.") || contactPerson.startsWith("Mr.") ? contactPerson : `MS. ${contactPerson}`,
-          contactNumber: contactNumber,
-          requirements: reqs,
-          quantity: "As per STD",
-          remark: l.remarks || "-",
-          customerLayoutName: custLayoutName,
-          customerLayoutUrl: custLayoutUrl,
-          salesPersonName: salesPerson,
-          sentDate: sentDt,
-          status: l.cad_file || l.is_received ? "drawing_completed" : "pending_drawing",
-          is_sent: 1,
-          is_received: l.is_received || l.cad_file ? 1 : 0,
-          current_version: 1,
-          versions: [],
-          drawingFiles: [],
-          change_notes: "",
-          drawingTitle: l.cad_file_name || "",
-          drawingSpecs: "",
-          fileName: l.cad_file_name || "",
-          fileType: "autocad",
-          drawingUrl: l.cad_file || "",
-          designerNotes: ""
-        });
-      }
-    });
-
-    setRequests(deduplicatedList);
-    setLoading(false);
-  }, [token, BASE_API, compileLeadRequirements]);
+  }, [BASE_API, currentRole]);
 
   useEffect(() => {
     fetchQueueData();

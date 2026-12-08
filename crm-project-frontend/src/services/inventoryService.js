@@ -448,6 +448,30 @@ async function resolveWarehouseId(idOrName) {
   return warehouses[0]?.id || null;
 }
 
+export function formatInventoryApiError(err, fallback = "Operation failed.") {
+  const data = err?.response?.data;
+  if (data && typeof data === "object") {
+    const formatted = Object.entries(data)
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+      .join(" | ");
+    if (formatted) return formatted;
+  }
+  if (typeof data === "string") {
+    if (data.includes("<html") || data.includes("<!DOCTYPE")) {
+      const excMatch = data.match(/class="exception_value"[^>]*>([\s\S]*?)<\/pre>/i);
+      const titleMatch = data.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const extracted = (excMatch?.[1] || titleMatch?.[1] || "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (extracted) return extracted;
+      return `Server error (${err?.response?.status || 500}). Please check backend migrations.`;
+    }
+    return data.slice(0, 300);
+  }
+  return err?.message || fallback;
+}
+
 export const InventoryService = {
   // ── Masters: Categories ──
   getCategories: async () => {
@@ -455,10 +479,15 @@ export const InventoryService = {
     return unwrapList(res).map(mapCategory);
   },
   saveCategory: async (cat) => {
+    const cleanName = String(cat.name || "").trim();
+    const cleanCode = (
+      String(cat.code || "").trim() ||
+      cleanName.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20)
+    ).toUpperCase();
     const payload = {
-      name: cat.name,
-      code: cat.code,
-      description: cat.description || "",
+      name: cleanName,
+      code: cleanCode,
+      description: String(cat.description || "").trim(),
       is_active: cat.status !== "Inactive"
     };
     if (cat.id) {
@@ -479,11 +508,16 @@ export const InventoryService = {
     return unwrapList(res).map(mapSubCategory);
   },
   saveSubCategory: async (sub) => {
+    const cleanName = String(sub.name || "").trim();
+    const cleanCode = (
+      String(sub.code || "").trim() ||
+      cleanName.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20)
+    ).toUpperCase();
     const payload = {
       category: toIdOrNull(sub.categoryId ?? sub.category),
-      name: sub.name,
-      code: sub.code,
-      description: sub.description || "",
+      name: cleanName,
+      code: cleanCode,
+      description: String(sub.description || "").trim(),
       is_active: sub.status !== "Inactive"
     };
     if (sub.id) {
@@ -505,10 +539,10 @@ export const InventoryService = {
   },
   saveBrand: async (b) => {
     const payload = {
-      name: b.name,
-      code: b.code || "",
-      country: b.country || "India",
-      website: b.website || "",
+      name: String(b.name || "").trim(),
+      code: String(b.code || "").trim().toUpperCase(),
+      country: String(b.country || "India").trim(),
+      website: String(b.website || "").trim(),
       is_active: b.status !== "Inactive"
     };
     if (b.id) {
@@ -530,8 +564,8 @@ export const InventoryService = {
   },
   saveUOM: async (u) => {
     const payload = {
-      name: u.name,
-      code: u.code,
+      name: String(u.name || "").trim(),
+      code: String(u.code || "").trim().toUpperCase(),
       precision: Number(u.precision) || 0,
       is_active: u.status !== "Inactive"
     };
@@ -554,13 +588,13 @@ export const InventoryService = {
   },
   saveWarehouse: async (wh) => {
     const payload = {
-      name: wh.name,
-      code: wh.code,
-      address: wh.address || "",
-      city: wh.city || "",
-      state: wh.state || "Maharashtra",
-      manager_name: wh.manager || "",
-      manager_phone: wh.phone || "",
+      name: String(wh.name || "").trim(),
+      code: String(wh.code || "").trim().toUpperCase(),
+      address: String(wh.address || "").trim(),
+      city: String(wh.city || "").trim(),
+      state: String(wh.state || "Maharashtra").trim(),
+      manager_name: String(wh.manager || "").trim(),
+      manager_phone: String(wh.phone || "").trim(),
       is_primary: Boolean(wh.isPrimary),
       is_active: wh.status !== "Inactive"
     };
@@ -583,8 +617,8 @@ export const InventoryService = {
   },
   saveProduct: async (prod) => {
     const payload = {
-      sku: prod.sku,
-      name: prod.name,
+      sku: String(prod.sku || "").trim().toUpperCase(),
+      name: String(prod.name || "").trim(),
       item_type: prod.itemType || "component",
       category: toIdOrNull(prod.categoryId),
       sub_category: toIdOrNull(prod.subCategoryId),
@@ -599,9 +633,9 @@ export const InventoryService = {
       gst_rate: Number(prod.gstRate ?? 18),
       min_stock_level: Number(prod.minStock) || 5,
       reorder_quantity: Number(prod.reorderQty) || 10,
-      hsn_code: prod.hsnCode || "",
-      barcode: prod.barcode || "",
-      description: prod.description || "",
+      hsn_code: String(prod.hsnCode || "").trim(),
+      barcode: String(prod.barcode || "").trim(),
+      description: String(prod.description || "").trim(),
       is_active: prod.status !== "Inactive"
     };
     if (prod.id) {
@@ -1119,10 +1153,12 @@ export const InventoryService = {
 
   // ── Stock Summary ──
   getStockSummary: async (warehouseId = "all", categoryFilter = "all", statusFilter = "all", search = "") => {
-    const [products, warehouses] = await Promise.all([
+    const [prodRes, whRes] = await Promise.allSettled([
       InventoryService.getProducts(),
       InventoryService.getWarehouses()
     ]);
+    const products = prodRes.status === "fulfilled" ? prodRes.value || [] : [];
+    const warehouses = whRes.status === "fulfilled" ? whRes.value || [] : [];
 
     const list = [];
     products.forEach((p) => {
@@ -1261,7 +1297,7 @@ export const InventoryService = {
 
   // ── Dashboard Telemetry ──
   getTelemetry: async () => {
-    const [products, pos, grns, requisitions, boms, warehouses] = await Promise.all([
+    const results = await Promise.allSettled([
       InventoryService.getProducts(),
       InventoryService.getPurchaseOrders(),
       InventoryService.getGRNs(),
@@ -1269,6 +1305,13 @@ export const InventoryService = {
       InventoryService.getBOMs(),
       InventoryService.getWarehouses()
     ]);
+    const val = (idx) => (results[idx]?.status === "fulfilled" ? results[idx].value || [] : []);
+    const products = val(0);
+    const pos = val(1);
+    const grns = val(2);
+    const requisitions = val(3);
+    const boms = val(4);
+    const warehouses = val(5);
 
     let totalValuation = 0;
     let lowStockCount = 0;

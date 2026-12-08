@@ -20,11 +20,16 @@ from .serializers import (
     BillOfMaterialsSerializer, PriceRevisionSerializer,
     _adjust_warehouse_stock, _resolve_warehouse
 )
+from .schema_guard import ensure_inventory_schema
 
 
 class BaseInventoryViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.AllowAny]
     pagination_class = None
+
+    def initial(self, request, *args, **kwargs):
+        ensure_inventory_schema()
+        return super().initial(request, *args, **kwargs)
 
 
 class CategoryViewSet(BaseInventoryViewSet):
