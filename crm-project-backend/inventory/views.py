@@ -55,7 +55,7 @@ class UnitOfMeasureViewSet(BaseInventoryViewSet):
 
 
 class WarehouseViewSet(BaseInventoryViewSet):
-    queryset = Warehouse.objects.all().order_by('name')
+    queryset = Warehouse.objects.all().order_by('-is_primary', 'name')
     serializer_class = WarehouseSerializer
 
 
@@ -86,16 +86,55 @@ class WarehouseStockViewSet(BaseInventoryViewSet):
         if not prod:
             return Response({'detail': 'Product not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        wh = _resolve_warehouse(request.data.get('warehouseId') or request.data.get('warehouse'))
+        sent_delta = Decimal(str(request.data.get('sentDelta') or 0))
+        req_wh = request.data.get('warehouseId') or request.data.get('warehouse')
+        if req_wh:
+            wh = _resolve_warehouse(req_wh)
+        elif sent_delta > 0:
+            stocked = (
+                WarehouseStock.objects
+                .filter(product=prod, on_hand_quantity__gt=0)
+                .select_related('warehouse')
+                .order_by('-on_hand_quantity')
+                .first()
+            )
+            wh = stocked.warehouse if stocked else _resolve_warehouse()
+        else:
+            wh = _resolve_warehouse()
+
         if not wh:
             return Response({'detail': 'No warehouse available'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if sent_delta > 0:
+            existing = WarehouseStock.objects.filter(product=prod, warehouse=wh).first()
+            available_in_wh = existing.on_hand_quantity if existing else Decimal('0.00')
+            if available_in_wh < sent_delta:
+                other = (
+                    WarehouseStock.objects
+                    .filter(product=prod, on_hand_quantity__gt=0)
+                    .exclude(warehouse=wh)
+                    .select_related('warehouse')
+                    .order_by('-on_hand_quantity')
+                    .first()
+                )
+                if other and (not existing or (existing.opening_quantity == 0 and existing.receipt_quantity == 0)):
+                    return Response(
+                        {
+                            'detail': (
+                                f'No stock in {wh.name} (Available: {available_in_wh}). '
+                                f'Available in {other.warehouse.name}: {other.on_hand_quantity}. '
+                                f'Please select {other.warehouse.name}.'
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
         stock = _adjust_warehouse_stock(
             prod,
             wh,
             set_opening=request.data.get('opening'),
             receipt_delta=request.data.get('receiptDelta') or 0,
-            sent_delta=request.data.get('sentDelta') or 0,
+            sent_delta=sent_delta,
         )
 
         return Response(WarehouseStockSerializer(stock).data)
