@@ -294,3 +294,74 @@ class LeadSerializer(serializers.ModelSerializer):
         if value and value not in self.FIXED_SOURCES:
             return value
         raise serializers.ValidationError("Invalid lead source")
+
+
+class DesignRequestUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ("id", "email", "first_name", "last_name", "full_name", "role")
+
+    def get_full_name(self, obj):
+        name = f"{obj.first_name or ''} {obj.last_name or ''}".strip()
+        if not name and obj.email:
+            name = obj.email.split("@")[0].replace(".", " ").replace("_", " ").title()
+        return name or getattr(obj, "mobile_no", "") or f"User #{obj.id}"
+
+
+class DesignRequestFollowUpSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LeadFollowUp
+        fields = (
+            "id",
+            "requirement_info",
+            "qualifying_info",
+            "followup_summary",
+            "discussion_notes",
+            "remarks",
+        )
+
+
+class DesignRequestLeadSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for Design Send / Design Drawings / Designer Queue."""
+    customer_name = serializers.CharField(source="customer.name", read_only=True)
+    customer_contact = serializers.CharField(source="customer.contact_number", read_only=True)
+    customer_address = serializers.CharField(source="customer.address", read_only=True)
+    assign_to_details = DesignRequestUserSerializer(source="assign_to", read_only=True)
+    creatd_by_details = DesignRequestUserSerializer(source="creatd_by", read_only=True)
+    followups = DesignRequestFollowUpSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = lead_management
+        fields = [
+            "id",
+            "customer",
+            "customer_name",
+            "customer_contact",
+            "customer_address",
+            "company_name",
+            "project_name",
+            "project_adderess",
+            "site_location",
+            "site_requirement",
+            "requirements_details",
+            "remarks",
+            "date",
+            "contact_person_name",
+            "contact_person_number",
+            "assign_to",
+            "assign_to_details",
+            "creatd_by",
+            "creatd_by_details",
+            "cad_file",
+            "cad_file_name",
+            "customer_layout",
+            "customer_layout_name",
+            "customer_layout_url",
+            "is_sent",
+            "is_received",
+            "followups",
+            "created_at",
+            "updated_at",
+        ]

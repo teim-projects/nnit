@@ -10,11 +10,13 @@ import { safeSaveDesignRequests } from "../utils/designFileStorage";
 import {
   fetchDesignLeadsFromBackend,
   mergeDesignRequests,
+  normalizeDesignStatus,
+  readCachedBackendLeads,
   readLocalDesignRequests
 } from "../utils/designRequestSync";
 import { useUserRole } from "../hooks/useAuth";
-import { MdAdd, MdRemoveRedEye, MdEdit, MdDelete, MdFileDownload } from "react-icons/md";
-import { FiSend, FiClock, FiCheckCircle, FiSearch, FiPrinter, FiPaperclip, FiRepeat, FiLayers } from "react-icons/fi";
+import { MdAdd, MdRemoveRedEye, MdEdit, MdDelete } from "react-icons/md";
+import { FiClock, FiCheckCircle, FiSearch, FiRepeat, FiLayers, FiRefreshCw, FiAlertCircle } from "react-icons/fi";
 import { IoLogoWhatsapp } from "react-icons/io5";
 import Swal from "sweetalert2";
 
@@ -24,16 +26,20 @@ export default function DesignerSend() {
 
   // User role & identity for strict ownership filtering
   const { userRole, userData, userName, isSuperUser } = useUserRole(BASE_API);
-  const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").toLowerCase();
+  const activeRole = (userRole?.name || localStorage.getItem("user_role") || "sales").trim().toLowerCase();
   const isSuper =
     isSuperUser ||
     localStorage.getItem("user_is_superuser") === "true" ||
-    activeRole === "admin" ||
-    activeRole === "superadmin" ||
-    activeRole === "sub-admin";
+    ["admin", "superadmin", "super admin", "sub-admin", "sub admin"].includes(activeRole);
+  const currentUserName = getCurrentUserDisplayName();
 
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [backendLeads, setBackendLeads] = useState(() => readCachedBackendLeads());
+  const [localReqs, setLocalReqs] = useState(() => readLocalDesignRequests());
+  const [loading, setLoading] = useState(() => {
+    return readCachedBackendLeads().length === 0 && readLocalDesignRequests().length === 0;
+  });
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
@@ -49,45 +55,48 @@ export default function DesignerSend() {
   const [showVersionModal, setShowVersionModal] = useState(false);
   const [versionRequest, setVersionRequest] = useState(null);
 
-  // Fetch from both backend and local storage
+  const requests = useMemo(() => {
+    return mergeDesignRequests({
+      backendLeads,
+      localReqs,
+      currentRole: activeRole,
+      currentUserName,
+    });
+  }, [backendLeads, localReqs, activeRole, currentUserName]);
+
+  // Fetch from backend and sync with localStorage (non-blocking if cached/local rows exist)
   const fetchRequests = useCallback(async () => {
-    setLoading(true);
+    setSyncing(true);
+    setSyncError(null);
+    setLocalReqs(readLocalDesignRequests());
     try {
-      const local = readLocalDesignRequests();
-      const { backendLeads } = await fetchDesignLeadsFromBackend({
+      const { backendLeads: fetched, ok, error } = await fetchDesignLeadsFromBackend({
         baseApi: BASE_API,
         token: getStoredToken(),
       });
-      const merged = mergeDesignRequests({
-        backendLeads,
-        localReqs: local,
-        currentRole: activeRole,
-        currentUserName: getCurrentUserDisplayName(),
-      });
-      setRequests(merged);
+      if (ok || fetched.length > 0) {
+        setBackendLeads(fetched);
+      } else if (error) {
+        setSyncError(error);
+      }
     } catch (err) {
       console.error("Error fetching requests:", err);
-      setRequests(
-        mergeDesignRequests({
-          backendLeads: [],
-          localReqs: readLocalDesignRequests(),
-          currentRole: activeRole,
-          currentUserName: getCurrentUserDisplayName(),
-        })
-      );
+      setSyncError(err?.message || "Could not load from server");
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
-  }, [BASE_API, activeRole]);
+  }, [BASE_API]);
 
   useEffect(() => {
     fetchRequests();
-    const handleUpdate = () => fetchRequests();
-    window.addEventListener("designRequestUpdated", handleUpdate);
-    window.addEventListener("storage", handleUpdate);
+    const handleLocalUpdate = () => setLocalReqs(readLocalDesignRequests());
+    const handleFullUpdate = () => fetchRequests();
+    window.addEventListener("designRequestUpdated", handleFullUpdate);
+    window.addEventListener("storage", handleLocalUpdate);
     return () => {
-      window.removeEventListener("designRequestUpdated", handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
+      window.removeEventListener("designRequestUpdated", handleFullUpdate);
+      window.removeEventListener("storage", handleLocalUpdate);
     };
   }, [fetchRequests]);
 
@@ -95,15 +104,16 @@ export default function DesignerSend() {
   // Admin / Super Admin: sees ALL requests in system
   // Sales Person / Staff: sees ONLY requests created/sent by themselves
   const accessibleRequests = useMemo(() => {
-    if (isSuper) return requests;
+    if (isSuper || activeRole === "designer") return requests;
     return requests.filter((r) =>
       isRequestOwnedByUser(r, { userRole, isSuperUser, userName, userData })
     );
-  }, [requests, isSuper, userRole, isSuperUser, userName, userData]);
+  }, [requests, isSuper, activeRole, userRole, isSuperUser, userName, userData]);
 
   // Filters & Search applied to accessible requests
   const filteredRows = useMemo(() => {
     return accessibleRequests.filter((r) => {
+      const st = normalizeDesignStatus(r);
       const matchSearch =
         !searchTerm.trim() ||
         (r.reqNo || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -116,8 +126,8 @@ export default function DesignerSend() {
 
       const matchStatus =
         statusFilter === "all" ||
-        (statusFilter === "pending" && (r.status === "pending_drawing" || r.status === "revision_requested")) ||
-        (statusFilter === "completed" && (r.status === "drawing_completed" || r.status === "attached_to_quotation"));
+        (statusFilter === "pending" && (st === "pending_drawing" || st === "revision_requested")) ||
+        (statusFilter === "completed" && (st === "drawing_completed" || st === "attached_to_quotation"));
 
       return matchSearch && matchStatus;
     });
@@ -125,6 +135,11 @@ export default function DesignerSend() {
 
   // Pagination
   const totalPages = Math.ceil(filteredRows.length / PAGE_SIZE) || 1;
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(1);
+    }
+  }, [currentPage, totalPages]);
   const paginatedRows = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE;
     return filteredRows.slice(start, start + PAGE_SIZE);
@@ -311,7 +326,8 @@ export default function DesignerSend() {
       label: "Status",
       render: (r) => {
         const verNo = r.current_version || (r.versions?.length || 1);
-        if (r.status === "revision_requested") {
+        const st = normalizeDesignStatus(r);
+        if (st === "revision_requested") {
           return (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border bg-purple-50 text-purple-700 border-purple-200 animate-pulse">
               <FiRepeat className="w-3.5 h-3.5 text-purple-600" />
@@ -319,11 +335,7 @@ export default function DesignerSend() {
             </span>
           );
         }
-        const isDone =
-          r.status === "drawing_completed" ||
-          r.status === "attached_to_quotation" ||
-          Boolean(r.drawingUrl) ||
-          Boolean(r.cad_file);
+        const isDone = st === "drawing_completed" || st === "attached_to_quotation";
         return (
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
@@ -335,7 +347,7 @@ export default function DesignerSend() {
             {isDone ? (
               <>
                 <FiCheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                Drawing Ready (V{verNo})
+                {st === "attached_to_quotation" ? `Quote Attached (V${verNo})` : `Drawing Ready (V${verNo})`}
               </>
             ) : (
               <>
@@ -410,12 +422,14 @@ export default function DesignerSend() {
 
   // Stats
   const totalCount = accessibleRequests.length;
-  const pendingCount = accessibleRequests.filter(
-    (r) => (r.status === "pending_drawing" || r.status === "revision_requested") && !r.drawingUrl
-  ).length;
-  const completedCount = accessibleRequests.filter(
-    (r) => r.status === "drawing_completed" || r.status === "attached_to_quotation" || Boolean(r.drawingUrl)
-  ).length;
+  const pendingCount = accessibleRequests.filter((r) => {
+    const st = normalizeDesignStatus(r);
+    return st === "pending_drawing" || st === "revision_requested";
+  }).length;
+  const completedCount = accessibleRequests.filter((r) => {
+    const st = normalizeDesignStatus(r);
+    return st === "drawing_completed" || st === "attached_to_quotation";
+  }).length;
 
   return (
     <Base>
@@ -438,23 +452,48 @@ export default function DesignerSend() {
               )}
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              {loading ? "Loading requests..." : `${totalCount} Total Requests • ${filteredRows.length} Shown`}
+              {loading && requests.length === 0
+                ? "Loading requests..."
+                : `${totalCount} Total Requests • ${filteredRows.length} Shown${syncing ? " • Syncing..." : ""}`}
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={fetchRequests}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition cursor-pointer"
+              title="Refresh from server"
+            >
+              <FiRefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin text-indigo-600" : ""}`} />
+              <span>Refresh</span>
+            </button>
             <button
               onClick={() => {
                 setEditingRequest(null);
                 setShowAddModal(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-all shadow-sm hover:shadow-md"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-all shadow-sm hover:shadow-md cursor-pointer"
             >
               <MdAdd className="w-5 h-5" />
               <span>+ Send to Designer</span>
             </button>
           </div>
         </div>
+
+        {syncError && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 rounded-xl flex items-center justify-between gap-3 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <FiAlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Server sync delayed or unavailable ({syncError}). Showing saved requests.</span>
+            </div>
+            <button
+              onClick={fetchRequests}
+              className="px-3 py-1 bg-white border border-amber-300 rounded-lg font-bold text-amber-800 hover:bg-amber-100 transition cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Quick Metric Pills */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -547,7 +586,7 @@ export default function DesignerSend() {
         <TableView
           columns={columns}
           rows={paginatedRows}
-          loading={loading}
+          loading={loading && requests.length === 0}
           page={currentPage}
           totalPages={totalPages}
           onPageChange={(p) => setCurrentPage(p)}

@@ -132,8 +132,11 @@ export function isRequestOwnedByUser(request, { userRole, isSuperUser, userName,
   if (!request) return false;
 
   // 1. Superuser / Admin role gets unrestricted access to all entries
-  const roleName = (userRole?.name || localStorage.getItem("user_role") || "").toLowerCase();
-  const isSuper = isSuperUser || roleName === "admin" || roleName === "superadmin";
+  const roleName = (userRole?.name || localStorage.getItem("user_role") || "").trim().toLowerCase();
+  const isSuper =
+    isSuperUser ||
+    localStorage.getItem("user_is_superuser") === "true" ||
+    ["admin", "superadmin", "super admin", "sub-admin", "sub admin"].includes(roleName);
   if (isSuper) return true;
 
   // Current user identifiers
@@ -155,7 +158,7 @@ export function isRequestOwnedByUser(request, { userRole, isSuperUser, userName,
 
   // 4. Check display name match (case-insensitive)
   const reqName = (request.salesPersonName || "").trim().toLowerCase();
-  if (reqName && myName) {
+  if (reqName && reqName !== "sales person" && myName) {
     if (reqName === myName || reqName.includes(myName) || myName.includes(reqName)) {
       return true;
     }
@@ -164,8 +167,8 @@ export function isRequestOwnedByUser(request, { userRole, isSuperUser, userName,
   // 5. Check first_name / last_name from userData or localStorage
   const firstName = (userData?.first_name || localStorage.getItem("user_first_name") || "").trim().toLowerCase();
   const lastName = (userData?.last_name || localStorage.getItem("user_last_name") || "").trim().toLowerCase();
-  if (firstName && reqName.includes(firstName)) return true;
-  if (lastName && reqName.includes(lastName)) return true;
+  if (firstName.length >= 2 && reqName && reqName !== "sales person" && reqName.includes(firstName)) return true;
+  if (lastName.length >= 2 && reqName && reqName !== "sales person" && reqName.includes(lastName)) return true;
 
   // 6. If request is from backend lead assigned to or created by current user
   if (myId) {

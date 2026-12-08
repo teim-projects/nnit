@@ -1,5 +1,7 @@
-// Shared fetch, normalization, and merge helpers for Design Drawings, Designer Queue, and Designer Send
+// Shared fetch, normalization, caching, and merge helpers for Design Drawings, Designer Queue, and Designer Send
 import { getStoredToken } from "./auth";
+
+const BACKEND_CACHE_KEY = "nnit_design_backend_cache";
 
 function hasValidLeadId(val) {
   return (
@@ -114,20 +116,96 @@ export function isLocalDesignRequestVisible(r) {
     st === "pending_drawing" ||
     st === "revision_requested" ||
     st === "drawing_completed" ||
+    st === "completed" ||
     st === "attached_to_quotation"
   ) {
     return true;
   }
-  if (r.drawingUrl || (Array.isArray(r.drawingFiles) && r.drawingFiles.length > 0)) {
+  if (
+    r.drawingUrl ||
+    r.cad_file ||
+    r.cad_file_name ||
+    (Array.isArray(r.drawingFiles) && r.drawingFiles.length > 0)
+  ) {
     return true;
   }
   return false;
 }
 
 /**
+ * Normalize status consistently so completed/received/attached drawings are always recognized.
+ */
+export function normalizeDesignStatus(req) {
+  if (!req || typeof req !== "object") return "pending_drawing";
+  const raw = String(req.status || "").trim().toLowerCase();
+  if (raw === "attached_to_quotation" || req.attachedToQuotation === true) {
+    return "attached_to_quotation";
+  }
+  const isReceived =
+    req.is_received === true ||
+    req.is_received === 1 ||
+    req.is_received === "true" ||
+    req.is_received === "1";
+
+  if (raw === "revision_requested" && !isReceived) {
+    return "revision_requested";
+  }
+
+  const hasDrawingFiles = Array.isArray(req.drawingFiles) && req.drawingFiles.length > 0;
+  if (
+    raw === "drawing_completed" ||
+    raw === "completed" ||
+    isReceived ||
+    Boolean(req.drawingUrl) ||
+    Boolean(req.cad_file) ||
+    Boolean(req.cad_file_name) ||
+    hasDrawingFiles
+  ) {
+    return "drawing_completed";
+  }
+
+  return "pending_drawing";
+}
+
+export function isDesignRequestCompleted(req) {
+  const st = normalizeDesignStatus(req);
+  return st === "drawing_completed" || st === "attached_to_quotation";
+}
+
+export function readCachedBackendLeads() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BACKEND_CACHE_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedBackendLeads(leads) {
+  if (!Array.isArray(leads)) return;
+  try {
+    const sanitized = leads.slice(0, 500).map((l) => {
+      if (!l || typeof l !== "object") return l;
+      const copy = { ...l };
+      if (
+        typeof copy.customer_layout_url === "string" &&
+        copy.customer_layout_url.startsWith("data:") &&
+        copy.customer_layout_url.length > 1000
+      ) {
+        copy.customer_layout_url = "";
+      }
+      return copy;
+    });
+    localStorage.setItem(BACKEND_CACHE_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Ignore storage quota errors on cache
+  }
+}
+
+/**
  * Fetch ALL sent & completed design leads from the backend.
  * Uses the dedicated /lead/lead/design-requests/ endpoint first (no pagination truncation),
- * and falls back to paginated /lead/lead/?page_size=500 if running against an older backend.
+ * with bounded timeout covering both headers and JSON parsing, and fast fallback if needed.
  */
 export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
   const cleanBase = String(baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
@@ -139,11 +217,16 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
 
   const headers = { Authorization: `Bearer ${authToken}` };
 
-  const fetchWithTimeout = async (url, timeoutMs = 25000) => {
+  const fetchJsonWithTimeout = async (url, timeoutMs = 12000) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(url, { headers, signal: controller.signal });
+      const res = await fetch(url, { headers, signal: controller.signal });
+      let data = null;
+      if (res.ok) {
+        data = await res.json();
+      }
+      return { res, data };
     } finally {
       clearTimeout(timer);
     }
@@ -151,37 +234,44 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
 
   // 1. Fast dedicated endpoint returning all design requests (pending + old completed)
   try {
-    const fastRes = await fetchWithTimeout(`${cleanBase}/lead/lead/design-requests/`, 25000);
+    const { res: fastRes, data } = await fetchJsonWithTimeout(
+      `${cleanBase}/lead/lead/design-requests/`,
+      12000
+    );
     if (fastRes.ok) {
-      const data = await fastRes.json();
-      const list = Array.isArray(data) ? data : data.results || [];
+      const list = Array.isArray(data) ? data : data?.results || [];
+      writeCachedBackendLeads(list);
       return { backendLeads: list, ok: true, error: null };
+    }
+    if (fastRes.status === 401 || fastRes.status === 403) {
+      return { backendLeads: [], ok: false, error: `HTTP ${fastRes.status}` };
     }
     if (fastRes.status !== 404 && fastRes.status !== 405) {
       console.warn(`design-requests endpoint returned status ${fastRes.status}`);
     }
   } catch (err) {
-    console.warn("design-requests endpoint failed, falling back to paginated /lead/lead/:", err);
+    console.warn("design-requests endpoint failed, falling back to /lead/lead/:", err);
   }
 
-  // 2. Fallback: paginate through /lead/lead/?page_size=500 so older completed leads beyond 500 are not missed
+  // 2. Fallback: paginate through /lead/lead/?design_only=true&page_size=500 (capped at 5 pages)
   try {
     const collected = [];
-    let nextUrl = `${cleanBase}/lead/lead/?page_size=500`;
+    let nextUrl = `${cleanBase}/lead/lead/?design_only=true&page_size=500`;
     let pageCount = 0;
-    const MAX_PAGES = 20;
+    const MAX_PAGES = 5;
 
     while (nextUrl && pageCount < MAX_PAGES) {
       pageCount += 1;
-      const res = await fetchWithTimeout(nextUrl, 30000);
+      const { res, data } = await fetchJsonWithTimeout(nextUrl, 12000);
       if (!res.ok) {
+        const filtered = collected.filter(isBackendLeadDesignRequest);
+        if (filtered.length > 0) writeCachedBackendLeads(filtered);
         return {
-          backendLeads: collected.filter(isBackendLeadDesignRequest),
+          backendLeads: filtered,
           ok: collected.length > 0,
           error: `HTTP ${res.status}`,
         };
       }
-      const data = await res.json();
       if (Array.isArray(data)) {
         collected.push(...data);
         nextUrl = null;
@@ -195,14 +285,21 @@ export async function fetchDesignLeadsFromBackend({ baseApi, token } = {}) {
       }
     }
 
+    const filtered = collected.filter(isBackendLeadDesignRequest);
+    writeCachedBackendLeads(filtered);
     return {
-      backendLeads: collected.filter(isBackendLeadDesignRequest),
+      backendLeads: filtered,
       ok: true,
       error: null,
     };
   } catch (err) {
-    console.warn("Backend lead fetch failed, using local storage requests:", err);
-    return { backendLeads: [], ok: false, error: err?.message || "Network error" };
+    const isAbort = err?.name === "AbortError";
+    console.warn("Backend lead fetch failed, using cached/local requests:", err);
+    return {
+      backendLeads: [],
+      ok: false,
+      error: isAbort ? "Request timed out" : err?.message || "Network error",
+    };
   }
 }
 
@@ -308,6 +405,8 @@ export function mapBackendLeadToDesignRequest(l) {
     fileName: l.cad_file_name || "",
     fileType: "autocad",
     drawingUrl: l.cad_file || "",
+    cad_file: l.cad_file || "",
+    cad_file_name: l.cad_file_name || "",
     designerNotes: "",
     _sortTs: l.updated_at ? Date.parse(l.updated_at) || 0 : l.created_at ? Date.parse(l.created_at) || 0 : Number(l.id) || 0,
   };
@@ -385,18 +484,27 @@ export function mergeDesignRequests({
     const projName = String(r.projectName || r.companyName || backendItem?.projectName || "N/A");
     const projLoc = String(r.projectAddress || r.location || backendItem?.projectAddress || "N/A");
 
-    let resolvedStatus = r.status || backendItem?.status || "pending_drawing";
+    const preliminary = {
+      ...(backendItem || {}),
+      ...r,
+      drawingFiles: Array.isArray(r.drawingFiles) && r.drawingFiles.length > 0 ? r.drawingFiles : backendItem?.drawingFiles || [],
+      drawingUrl: r.drawingUrl || backendItem?.drawingUrl || "",
+      cad_file: r.cad_file || backendItem?.cad_file || "",
+      cad_file_name: r.cad_file_name || backendItem?.cad_file_name || "",
+    };
+
+    // Preserve backend completion if local copy was still pending_drawing
+    let resolvedStatus = normalizeDesignStatus(preliminary);
     if (
       backendItem &&
       backendItem.status === "drawing_completed" &&
-      resolvedStatus === "pending_drawing"
+      String(r.status || "").toLowerCase() === "pending_drawing"
     ) {
       resolvedStatus = "drawing_completed";
     }
 
     const merged = {
-      ...(backendItem || {}),
-      ...r,
+      ...preliminary,
       id: backendItem?.id || r.id || `DS-${r.leadId || 101}`,
       reqNo: backendItem?.reqNo || r.reqNo || r.id || `DS-${r.leadId || 101}`,
       leadId: backendItem?.leadId ?? (hasValidLeadId(r.leadId) ? r.leadId : undefined),
@@ -426,13 +534,11 @@ export function mergeDesignRequests({
           : r.is_received ?? backendItem?.is_received ?? 0,
       current_version: r.current_version || (r.versions?.length || backendItem?.current_version || 1),
       versions: Array.isArray(r.versions) && r.versions.length > 0 ? r.versions : backendItem?.versions || [],
-      drawingFiles: Array.isArray(r.drawingFiles) && r.drawingFiles.length > 0 ? r.drawingFiles : backendItem?.drawingFiles || [],
       change_notes: r.change_notes || "",
       drawingTitle: r.drawingTitle || backendItem?.drawingTitle || "",
       drawingSpecs: r.drawingSpecs || "",
       fileName: r.fileName || backendItem?.fileName || "",
       fileType: r.fileType || backendItem?.fileType || "autocad",
-      drawingUrl: r.drawingUrl || backendItem?.drawingUrl || "",
       designerNotes: r.designerNotes || "",
       _sortTs: backendItem?._sortTs || (r.sentDate ? Date.parse(r.sentDate) || 0 : 0),
     };
@@ -441,5 +547,18 @@ export function mergeDesignRequests({
     registerAliases(canonicalKey, merged);
   });
 
-  return Array.from(mergedMap.values());
+  return Array.from(mergedMap.values()).sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
+}
+
+/**
+ * Synchronously build initial design requests from cached backend leads + localStorage
+ * so pages render immediately on mount without blank loading screens.
+ */
+export function getInitialDesignRequests({ currentRole = "sales", currentUserName = "" } = {}) {
+  return mergeDesignRequests({
+    backendLeads: readCachedBackendLeads(),
+    localReqs: readLocalDesignRequests(),
+    currentRole,
+    currentUserName,
+  });
 }

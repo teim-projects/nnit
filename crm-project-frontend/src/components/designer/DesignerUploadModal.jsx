@@ -166,15 +166,34 @@ export default function DesignerUploadModal({
         });
       }
 
-      // Update backend lead if leadId exists (send minimal payload or metadata)
+      // Update backend lead if leadId exists (upload actual CAD file if present, plus mark is_sent/is_received)
+      let uploadedCadUrl = request.drawingUrl || request.cad_file || "";
       if (baseApi && request.leadId && token) {
         try {
+          const cleanBase = baseApi.replace(/\/$/, "");
+          if (mainFile.fileObject instanceof File) {
+            const formDataObj = new FormData();
+            formDataObj.append("cad_file", mainFile.fileObject);
+            const uploadRes = await fetch(`${cleanBase}/lead/lead/${request.leadId}/upload-cad/`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+              body: formDataObj,
+            });
+            if (uploadRes.ok) {
+              const uploadData = await uploadRes.json().catch(() => null);
+              if (uploadData?.cad_file) {
+                uploadedCadUrl = uploadData.cad_file;
+              }
+            }
+          }
           const patchBody = {
             is_sent: true,
             is_received: true,
             cad_file_name: mainFile.name,
           };
-          await fetch(`${baseApi.replace(/\/$/, "")}/lead/lead/${request.leadId}/`, {
+          await fetch(`${cleanBase}/lead/lead/${request.leadId}/`, {
             method: "PATCH",
             headers: {
               "Content-Type": "application/json",
@@ -241,7 +260,9 @@ export default function DesignerUploadModal({
         designerNotes: designerNotes,
         fileName: mainFile.name,
         fileType: mainFile.type,
-        drawingUrl: "",
+        drawingUrl: uploadedCadUrl,
+        cad_file: uploadedCadUrl,
+        cad_file_name: mainFile.name,
         drawingFiles: savedDescriptors,
         completedDate: nowString,
         versions: updatedVersions,

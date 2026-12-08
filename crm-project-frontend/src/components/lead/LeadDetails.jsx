@@ -125,6 +125,7 @@ const LeadDetails = ({ open, onClose, leadId, baseApi, token, onCreateQuotation,
         },
       });
       setLead(res.data);
+      window.dispatchEvent(new Event("designRequestUpdated"));
       Swal.fire({
         icon: "success",
         title: "CAD File Uploaded!",

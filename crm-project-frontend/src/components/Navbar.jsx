@@ -174,7 +174,7 @@ function buildNotifications(leadsArr = [], serviceArr = [], currentUser = getCur
             title: req.status === "revision_requested" ? "Design Revision Requested" : "New Design Request Sent",
             body: `${req.customerName || "Customer"} — Sent by ${req.salesPersonName || "Sales Person"}`,
             time: req.revisionRequestedDate || req.sentDate || new Date().toISOString(),
-            path: "/designer-leads",
+            path: "/designer-queue",
             actionType: "view",
           });
         }

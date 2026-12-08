@@ -8,7 +8,13 @@ from rest_framework.filters import OrderingFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 from .models import Customer, lead_management, LeadFAQ, LeadFollowUp
-from .serializers import CustomerSerializer, LeadSerializer, LeadFollowUpSerializer, LeadFAQSerializer
+from .serializers import (
+    CustomerSerializer,
+    LeadSerializer,
+    LeadFollowUpSerializer,
+    LeadFAQSerializer,
+    DesignRequestLeadSerializer,
+)
 from django.db.models import Q, Case, When, Value, IntegerField
 from django.utils import timezone
 from .filters import LeadFilter
@@ -272,6 +278,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         
         lead.cad_file = cad_file
         lead.cad_file_name = cad_file.name
+        lead.is_received = True
         lead.save()
 
         serializer = self.get_serializer(lead, context={'request': request})
@@ -327,16 +334,24 @@ class LeadViewSet(viewsets.ModelViewSet):
             (Q(customer_layout_url__isnull=False) & ~Q(customer_layout_url=''))
         )
 
+    def get_serializer_class(self):
+        if self.action == 'design_requests':
+            return DesignRequestLeadSerializer
+        design_only = self.request.query_params.get("design_only") or self.request.query_params.get("is_sent")
+        if self.action == 'list' and str(design_only).lower() in ("true", "1", "yes"):
+            return DesignRequestLeadSerializer
+        return super().get_serializer_class()
+
     @action(detail=False, methods=['get'], url_path='design-requests', permission_classes=[IsAuthenticated])
     def design_requests(self, request):
         """
         Return ALL sent/completed design requests (including old completed ones)
-        with prefetched relations and without pagination cut-off.
+        with lightweight serialization and without pagination cut-off.
         """
         user = request.user
         role = getattr(user, 'role', None)
-        role_name = (getattr(role, 'name', '') or '').lower()
-        is_privileged = user.is_superuser or role_name in ('admin', 'superadmin', 'sub-admin', 'designer')
+        role_name = (getattr(role, 'name', '') or '').strip().lower()
+        is_privileged = user.is_superuser or role_name in ('admin', 'superadmin', 'super admin', 'sub-admin', 'sub admin', 'designer')
 
         if not is_privileged and role:
             perms = role.get_permissions()
@@ -351,8 +366,8 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         qs = (
             lead_management.objects
-            .select_related('customer', 'assign_to', 'assign_to__role', 'creatd_by', 'creatd_by__role')
-            .prefetch_related('followups', 'followups__created_by', 'followups__faq_answers', 'followups__faq_answers__faq')
+            .select_related('customer', 'assign_to', 'creatd_by')
+            .prefetch_related('followups')
             .filter(self._design_request_q())
             .order_by('-updated_at', '-created_at', '-id')
         )
@@ -360,40 +375,53 @@ class LeadViewSet(viewsets.ModelViewSet):
         if not is_privileged and role_name == 'sales':
             qs = qs.filter(Q(assign_to=user) | Q(creatd_by=user))
 
-        serializer = self.get_serializer(qs, many=True, context={'request': request})
+        serializer = DesignRequestLeadSerializer(qs, many=True, context={'request': request})
         return Response(serializer.data)
 
     def get_queryset(self):
         user = self.request.user
         today = timezone.localdate()
 
-        queryset = (
-            lead_management.objects
-            .select_related('customer', 'assign_to', 'assign_to__role', 'creatd_by', 'creatd_by__role')
-            .prefetch_related('followups', 'followups__created_by', 'followups__faq_answers', 'followups__faq_answers__faq')
-            .all()
-            .order_by("-created_at", "-id")
-        )
+        design_only = self.request.query_params.get("design_only") or self.request.query_params.get("is_sent")
+        is_design_only = str(design_only).lower() in ("true", "1", "yes")
 
-        role_name = getattr(getattr(user, 'role', None), 'name', '').lower()
+        if is_design_only:
+            queryset = (
+                lead_management.objects
+                .select_related('customer', 'assign_to', 'creatd_by')
+                .prefetch_related('followups')
+                .filter(self._design_request_q())
+                .order_by("-updated_at", "-created_at", "-id")
+            )
+        else:
+            queryset = (
+                lead_management.objects
+                .select_related('customer', 'assign_to', 'assign_to__role', 'creatd_by', 'creatd_by__role')
+                .prefetch_related('followups', 'followups__created_by', 'followups__faq_answers', 'followups__faq_answers__faq')
+                .all()
+                .order_by("-created_at", "-id")
+            )
+
+        role_name = (getattr(getattr(user, 'role', None), 'name', '') or '').strip().lower()
         if role_name == "sales":
-            queryset = queryset.filter(assign_to=user)
+            if is_design_only:
+                queryset = queryset.filter(Q(assign_to=user) | Q(creatd_by=user))
+            else:
+                queryset = queryset.filter(assign_to=user)
         elif role_name == "designer":
             queryset = queryset.filter(
                 Q(is_sent=True) |
                 Q(is_received=True) |
+                (Q(cad_file__isnull=False) & ~Q(cad_file='')) |
+                (Q(cad_file_name__isnull=False) & ~Q(cad_file_name='')) |
                 Q(requirements_details__isnull=False) |
                 Q(company_name__isnull=False)
             )
 
-        design_only = self.request.query_params.get("design_only") or self.request.query_params.get("is_sent")
-        if str(design_only).lower() in ("true", "1", "yes"):
-            queryset = queryset.filter(self._design_request_q())
-
         lead_source = self.request.query_params.get("lead_source")
         if lead_source:
             lead_source = lead_source.strip().lower()
-            fixed_sources = self.get_serializer_class().FIXED_SOURCES
+            fixed_sources = LeadSerializer.FIXED_SOURCES
 
             if lead_source == "other":
                 queryset = queryset.exclude(lead_source__in=fixed_sources)
