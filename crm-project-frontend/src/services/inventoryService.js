@@ -1231,11 +1231,9 @@ export const InventoryService = {
   },
 
   // ── Stock Records & Movements ──
-  getStockRecords: async (warehouseId = "all", categoryFilter = "all", search = "", date = "", statusFilter = "all") => {
+  getRawWarehouseStockRecords: async () => {
     const res = await api.get("/stock/");
-    const records = unwrapList(res);
-
-    const mapped = records.map((r) => {
+    return unwrapList(res).map((r) => {
       const opening = Number(r.opening_quantity) || 0;
       const receipt = Number(r.receipt_quantity) || 0;
       const sent = Number(r.sent_quantity) || 0;
@@ -1263,6 +1261,10 @@ export const InventoryService = {
         status
       };
     });
+  },
+
+  getStockRecords: async (warehouseId = "all", categoryFilter = "all", search = "", date = "", statusFilter = "all") => {
+    const mapped = await InventoryService.getRawWarehouseStockRecords();
 
     const preFiltered = mapped.filter((r) => {
       if (warehouseId !== "all" && String(r.warehouseId) !== String(warehouseId)) return false;

@@ -137,71 +137,72 @@ export default function App({ initialMode }) {
   const [forgotMessage, setForgotMessage] = useState("");
   const [forgotSuccess, setForgotSuccess] = useState(false);
 
-  const executeLogin = useCallback(async (emailOrMobile, password, hintRole = "admin") => {
+  const executeLogin = useCallback(async (emailOrMobile, password) => {
     setLoading(true);
     setError("");
 
+    const cleanBase = (BASE_API || "http://localhost:8000").replace(/\/$/, "");
+
     try {
-      const res = await fetch(`${BASE_API}/auth/dj-rest-auth/login/`, {
+      const res = await fetch(`${cleanBase}/auth/dj-rest-auth/login/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email_or_mobile: emailOrMobile, password }),
+        body: JSON.stringify({ email_or_mobile: emailOrMobile.trim(), password }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.access) {
-        localStorage.setItem("access", data.access);
-        if (data.refresh) localStorage.setItem("refresh", data.refresh);
+      const accessToken = data.access || data.access_token || "";
 
-        let targetPath = "/dashboard";
-        try {
-          const meRes = await fetch(`${BASE_API}/auth/me/`, {
-            headers: { Authorization: `Bearer ${data.access}` },
-          });
-          if (meRes.ok) {
-            const meData = await meRes.json();
-            const rName = meData.role?.name || (meData.is_superuser ? "admin" : "staff");
-            localStorage.setItem("user_role", rName);
-
-            const displayName = resolveUserDisplayName(meData);
-            if (displayName) {
-              localStorage.setItem("user_name", displayName);
-            }
-            if (meData.email) localStorage.setItem("user_email", meData.email);
-            if (meData.mobile_no) localStorage.setItem("user_mobile", meData.mobile_no);
-            if (meData.id) localStorage.setItem("user_id", String(meData.id));
-            localStorage.setItem("user_is_superuser", meData.is_superuser ? "true" : "false");
-
-            if (rName.toLowerCase() === "technician") {
-              targetPath = "/technician-dashboard";
-            }
-          }
-        } catch {
-          // Non-fatal: proceed with default dashboard target
-        }
-
-        window.dispatchEvent(new Event("authChange"));
-        window.location.href = targetPath;
+      if (!res.ok || !accessToken) {
+        const errMsg =
+          (Array.isArray(data?.non_field_errors) && data.non_field_errors[0]) ||
+          data?.detail ||
+          data?.error ||
+          (Array.isArray(data?.email_or_mobile) && data.email_or_mobile[0]) ||
+          (Array.isArray(data?.password) && data.password[0]) ||
+          "Invalid email/mobile or password.";
+        setError(String(errMsg));
+        setLoading(false);
         return;
       }
+
+      localStorage.setItem("access", accessToken);
+      if (data.refresh) localStorage.setItem("refresh", data.refresh);
+
+      let targetPath = "/dashboard";
+      try {
+        const meRes = await fetch(`${cleanBase}/auth/me/`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          const rName = meData.role?.name || (meData.is_superuser ? "admin" : "staff");
+          localStorage.setItem("user_role", rName);
+
+          const displayName = resolveUserDisplayName(meData);
+          if (displayName) {
+            localStorage.setItem("user_name", displayName);
+          }
+          if (meData.email) localStorage.setItem("user_email", meData.email);
+          if (meData.mobile_no) localStorage.setItem("user_mobile", meData.mobile_no);
+          if (meData.first_name) localStorage.setItem("user_first_name", meData.first_name);
+          if (meData.last_name) localStorage.setItem("user_last_name", meData.last_name);
+          if (meData.id) localStorage.setItem("user_id", String(meData.id));
+          localStorage.setItem("user_is_superuser", meData.is_superuser ? "true" : "false");
+
+          if (rName.toLowerCase() === "technician") {
+            targetPath = "/technician-dashboard";
+          }
+        }
+      } catch {
+        // Non-fatal: proceed with default dashboard target
+      }
+
+      window.dispatchEvent(new Event("authChange"));
+      window.location.href = targetPath;
     } catch {
-      // Backend offline or network failure - proceed to fallback authentication
+      setError("Unable to reach the server. Please verify the backend is running and try again.");
+      setLoading(false);
     }
-
-    const role = (emailOrMobile.includes("tech") || hintRole === "technician") ? "technician"
-      : (emailOrMobile.includes("sales") || hintRole === "sales") ? "sales"
-      : "admin";
-    const name = role === "admin" ? "Admin Officer" : role === "sales" ? "Sales Executive" : "Field Engineer";
-    const target = role === "technician" ? "/technician-dashboard" : "/dashboard";
-
-    localStorage.setItem("access", "nnit-token-" + Date.now());
-    localStorage.setItem("refresh", "nnit-ref-" + Date.now());
-    localStorage.setItem("user_role", role);
-    localStorage.setItem("user_name", name);
-    localStorage.setItem("user_email", emailOrMobile);
-    localStorage.setItem("user_is_superuser", role === "admin" ? "true" : "false");
-
-    window.dispatchEvent(new Event("authChange"));
-    window.location.href = target;
   }, [BASE_API]);
 
   const handleSubmit = async (e) => {

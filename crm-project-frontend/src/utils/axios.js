@@ -1,6 +1,6 @@
 // src/utils/axios.js
 import axios from 'axios';
-import { logoutUser } from './auth';
+import { getStoredToken, logoutUser, refreshAccessToken } from './auth';
 
 // Create an axios instance with base URL from environment
 const api = axios.create({
@@ -13,11 +13,7 @@ const api = axios.create({
 // Request interceptor: attach token to every request
 api.interceptors.request.use(
   (config) => {
-    const token = 
-      localStorage.getItem('access') || 
-      localStorage.getItem('access_token') || 
-      localStorage.getItem('token') || 
-      localStorage.getItem('authToken');
+    const token = getStoredToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -26,12 +22,19 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: handle 401 (unauthorized)
+// Response interceptor: try refreshing token on 401 before logging out
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    // If we get a 401, clear token and redirect to login
-    if (error.response && error.response.status === 401) {
+  async (error) => {
+    const originalRequest = error.config;
+    if (error.response && error.response.status === 401 && originalRequest && !originalRequest._retry) {
+      originalRequest._retry = true;
+      const newToken = await refreshAccessToken(import.meta.env.VITE_BASE_API_URL);
+      if (newToken) {
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return api(originalRequest);
+      }
       logoutUser(true);
     }
     return Promise.reject(error);

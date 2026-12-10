@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { logoutUser, resolveUserDisplayName, healDesignRequests } from '../utils/auth';
+import { getStoredToken, logoutUser, refreshAccessToken, resolveUserDisplayName, healDesignRequests } from '../utils/auth';
 
 export function useUserRole(baseApi) {
   const [userRole, setUserRole] = useState(null);
@@ -20,8 +20,10 @@ export function useUserRole(baseApi) {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("access");
-    if (!token) {
+    let cancelled = false;
+    const token = getStoredToken();
+    const cleanBase = (baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+    if (!token || !cleanBase) {
       setUserRole(null);
       setUserData(null);
       setUserName("");
@@ -30,20 +32,34 @@ export function useUserRole(baseApi) {
       return;
     }
 
-    setIsLoading(true);
-    fetch(`${baseApi}/auth/me/`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then(res => {
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) {
-            logoutUser(true);
-          }
-          throw new Error("Unauthorized");
+    const fetchMe = async (activeToken) => {
+      let res = await fetch(`${cleanBase}/auth/me/`, {
+        headers: { Authorization: `Bearer ${activeToken}` }
+      });
+
+      if (res.status === 401) {
+        const refreshed = await refreshAccessToken(cleanBase);
+        if (refreshed) {
+          res = await fetch(`${cleanBase}/auth/me/`, {
+            headers: { Authorization: `Bearer ${refreshed}` }
+          });
         }
-        return res.json();
-      })
+      }
+
+      if (!res.ok) {
+        if (res.status === 401 && getStoredToken() === activeToken) {
+          logoutUser(true);
+        }
+        throw new Error(`Auth check failed (${res.status})`);
+      }
+
+      return res.json();
+    };
+
+    setIsLoading(true);
+    fetchMe(token)
       .then(data => {
+        if (cancelled) return;
         setUserData(data);
         setUserRole(data.role);
         setIsSuperUser(!!data.is_superuser || data.role?.name?.toLowerCase() === 'admin');
@@ -65,14 +81,19 @@ export function useUserRole(baseApi) {
         localStorage.setItem("user_is_superuser", data.is_superuser ? "true" : "false");
       })
       .catch(err => {
+        if (cancelled) return;
         console.error("Failed to fetch user role:", err);
         setUserRole(null);
         setUserData(null);
         setIsSuperUser(false);
       })
       .finally(() => {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [baseApi, trigger]);
 
   const permissions = userRole?.permissions || {};
