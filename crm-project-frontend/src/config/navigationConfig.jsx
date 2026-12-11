@@ -304,10 +304,17 @@ export const SIDEBAR_SECTIONS = [
     children: [
       {
         key: "reports",
-        label: "Report & Analysis",
-        description: "System analytics, revenue charts, lead sources, and reports",
+        label: "Sales Dashboard",
+        description: "Sales analytics, revenue charts, lead sources, and reports",
         icon: ReportIcon,
         path: "/reports",
+      },
+      {
+        key: "inventory_dashboard",
+        label: "Inventory Dashboard",
+        description: "Overview, branch analysis, product analysis, and inventory movement",
+        icon: LayoutDashboard,
+        path: "/inventory-intelligence",
       },
     ],
   },

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { logoutUser } from "../utils/auth";
+import { getStoredToken, logoutUser } from "../utils/auth";
+import { fetchCurrentUser } from "../hooks/useAuth";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBars, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -500,8 +501,8 @@ const Navbar = ({ onMenuClick }) => {
     logoutUser(true);
   }, []);
 
-  const checkAuth = useCallback(async () => {
-    const token = localStorage.getItem("access");
+  const checkAuth = useCallback(async (forceRefresh = false) => {
+    const token = getStoredToken();
     if (!token) {
       setIsAuthenticated(false);
       setCurrentUser(getCurrentUserSnapshot());
@@ -514,11 +515,8 @@ const Navbar = ({ onMenuClick }) => {
       return;
     }
     try {
-      const res = await fetch(`${BASE_API.replace(/\/$/, "")}/auth/me/`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const me = await res.json();
+      const me = await fetchCurrentUser(BASE_API, { forceRefresh });
+      if (me) {
         const roleName = (me.role?.name || (me.is_superuser ? "admin" : "")).trim();
         const fullName = `${me.first_name || ""} ${me.last_name || ""}`.trim() || me.email || "";
         if (me.id) localStorage.setItem("user_id", String(me.id));
@@ -529,10 +527,11 @@ const Navbar = ({ onMenuClick }) => {
         localStorage.setItem("user_is_superuser", me.is_superuser ? "true" : "false");
         setIsAuthenticated(true);
         setCurrentUser(getCurrentUserSnapshot());
-      } else if (res.status === 401) {
-        setIsAuthenticated(false);
       }
     } catch {
+      if (!getStoredToken()) {
+        setIsAuthenticated(false);
+      }
       setCurrentUser(getCurrentUserSnapshot());
     }
   }, []);
@@ -602,19 +601,26 @@ const Navbar = ({ onMenuClick }) => {
     fetchNotifications();
     const handleAuthRefresh = () => {
       setCurrentUser(getCurrentUserSnapshot());
-      checkAuth().finally(() => fetchNotifications());
+      checkAuth(true).finally(() => fetchNotifications());
+    };
+    const handleVisibilityChange = () => {
+      if (!document.hidden) fetchNotifications();
     };
     window.addEventListener("authChange", handleAuthRefresh);
     window.addEventListener("passwordResetRequested", fetchNotifications);
     window.addEventListener("designRequestUpdated", fetchNotifications);
     window.addEventListener("storage", fetchNotifications);
-    const id = setInterval(fetchNotifications, 10_000);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const id = setInterval(() => {
+      if (!document.hidden) fetchNotifications();
+    }, 60_000);
     return () => {
       clearInterval(id);
       window.removeEventListener("authChange", handleAuthRefresh);
       window.removeEventListener("passwordResetRequested", fetchNotifications);
       window.removeEventListener("designRequestUpdated", fetchNotifications);
       window.removeEventListener("storage", fetchNotifications);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [fetchNotifications, checkAuth]);
 

@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from api.permissions import HasModulePermission
+from api.cache_utils import safe_cache_delete, safe_cache_delete_pattern
 from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 from .models import ProductCategory, ParkingProduct, ProductConfiguration
@@ -90,6 +91,18 @@ class ParkingProductViewSet(viewsets.ModelViewSet):
     
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+        safe_cache_delete("products_lookup:all", "dashboard_stats:all")
+        safe_cache_delete_pattern("*dashboard_stats*")
+
+    def perform_update(self, serializer):
+        serializer.save()
+        safe_cache_delete("products_lookup:all", "dashboard_stats:all")
+        safe_cache_delete_pattern("*dashboard_stats*")
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        safe_cache_delete("products_lookup:all", "dashboard_stats:all")
+        safe_cache_delete_pattern("*dashboard_stats*")
     
     @action(detail=False, methods=['post'], url_path='recommend')
     def recommend_products(self, request):

@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect } from "react";
+import { Suspense, lazy, useState, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import Base from "../components/Base";
-import AmcList from "../components/amc/AmcList";
-import AmcCalendarView from "../components/amc/AmcCalendarView";
-import ContractDetailModal from "../components/amc/ContractDetailModal";
 import { useModulePermissions } from "../hooks/useAuth";
+
+const AmcList = lazy(() => import("../components/amc/AmcList"));
+const AmcCalendarView = lazy(() => import("../components/amc/AmcCalendarView"));
+const ContractDetailModal = lazy(() => import("../components/amc/ContractDetailModal"));
 import Swal from "sweetalert2";
 import {
   MdAssignmentTurnedIn,
@@ -113,7 +114,7 @@ export default function AmcPage() {
     const fetchStats = async () => {
       if (!baseApi || !token) return;
       try {
-        const res = await fetch(`${baseApi}/api/amc/contracts/`, {
+        const res = await fetch(`${baseApi}/api/amc/contracts/?limit=100`, {
           headers: {
             "Content-Type": "application/json",
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -252,35 +253,39 @@ export default function AmcPage() {
         </div>
 
         {/* Tab Content Rendering */}
-        {activeTab === "contracts" && (
-          <AmcList
-            baseApi={baseApi}
-            token={token}
-            filters={filters}
-            canCreate={canCreate}
-            canEdit={canEdit}
-            canDelete={canDelete}
-          />
-        )}
+        <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading AMC module…</div>}>
+          {activeTab === "contracts" && (
+            <AmcList
+              baseApi={baseApi}
+              token={token}
+              filters={filters}
+              canCreate={canCreate}
+              canEdit={canEdit}
+              canDelete={canDelete}
+            />
+          )}
 
-        {activeTab === "calendar" && (
-          <AmcCalendarView
-            baseApi={baseApi}
-            token={token}
-            onViewContract={handleViewContractById}
-          />
-        )}
+          {activeTab === "calendar" && (
+            <AmcCalendarView
+              baseApi={baseApi}
+              token={token}
+              onViewContract={handleViewContractById}
+            />
+          )}
+        </Suspense>
       </div>
 
       {/* Contract Detail Modal */}
       {modalContract && (
-        <ContractDetailModal
-          contract={modalContract}
-          onClose={() => setModalContract(null)}
-          baseApi={baseApi}
-          token={token}
-          onRefresh={() => handleViewContractById(modalContract.id)}
-        />
+        <Suspense fallback={null}>
+          <ContractDetailModal
+            contract={modalContract}
+            onClose={() => setModalContract(null)}
+            baseApi={baseApi}
+            token={token}
+            onRefresh={() => handleViewContractById(modalContract.id)}
+          />
+        </Suspense>
       )}
     </Base>
   );

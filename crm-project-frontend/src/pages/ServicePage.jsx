@@ -1,7 +1,9 @@
-import { useState, useEffect, useMemo } from "react";
+import { Suspense, lazy, useState, useEffect, useMemo, useCallback } from "react";
 import Base from "../components/Base";
-import ContractDetailModal from "../components/amc/ContractDetailModal";
+import SearchableSelect from "../components/common/SearchableSelect";
 import { openServicePdf } from "../utils/servicePdfGenerator";
+
+const ContractDetailModal = lazy(() => import("../components/amc/ContractDetailModal"));
 import {
   MdMiscellaneousServices,
   MdAdd,
@@ -125,10 +127,10 @@ export default function ServicePage() {
     }
   };
 
-  const fetchDropdownData = async () => {
+  const fetchDropdownData = useCallback(async () => {
     try {
-      // 1. Fetch Active Technicians
-      const techRes = await fetch(`${baseApi}/api/services/technicians/?status=active`, {
+      // 1. Fetch Active Technicians (capped)
+      const techRes = await fetch(`${baseApi}/api/services/technicians/?status=active&limit=100`, {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
       });
       if (techRes.ok) {
@@ -136,39 +138,35 @@ export default function ServicePage() {
         setTechnicians(Array.isArray(data) ? data : data.results || []);
       }
 
-      // 2. Fetch Customers (Centralized Lookup)
-      let fetchedCusts = [];
+      // 2. Fetch Initial Customers Lookup (capped at 50; full search is server-side)
       try {
-        const custLookupRes = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/`, {
+        const custLookupRes = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/?limit=50`, {
           headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
         });
         if (custLookupRes.ok) {
           const data = await custLookupRes.json();
-          fetchedCusts = Array.isArray(data) ? data : data.results || [];
+          setCustomers(Array.isArray(data) ? data : data.results || []);
         }
       } catch (e) {
         console.warn("Primary customer lookup failed", e);
       }
-      setCustomers(fetchedCusts);
 
-      // 3. Fetch Products (Centralized Lookup)
-      let fetchedProds = [];
+      // 3. Fetch Initial Products Lookup (capped at 100)
       try {
-        const prodLookupRes = await fetch(`${baseApi}/api/services/service-requests/products-lookup/`, {
+        const prodLookupRes = await fetch(`${baseApi}/api/services/service-requests/products-lookup/?limit=100`, {
           headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
         });
         if (prodLookupRes.ok) {
           const data = await prodLookupRes.json();
-          fetchedProds = Array.isArray(data) ? data : data.results || [];
+          setProductList(Array.isArray(data) ? data : data.results || []);
         }
       } catch (e) {
         console.warn("Primary product lookup failed", e);
       }
-      setProductList(fetchedProds);
 
-      // 4. Fetch Active AMC Contracts
+      // 4. Fetch Initial Active AMC Contracts (capped at 50)
       try {
-        const amcRes = await fetch(`${baseApi}/api/amc/contracts/`, {
+        const amcRes = await fetch(`${baseApi}/api/amc/contracts/?limit=50`, {
           headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
         });
         if (amcRes.ok) {
@@ -182,7 +180,58 @@ export default function ServicePage() {
     } catch (err) {
       console.error("Error loading dropdown data:", err);
     }
-  };
+  }, [baseApi, token]);
+
+  const loadAmcContractOptions = useCallback(async (searchText, { signal } = {}) => {
+    const qs = new URLSearchParams({ limit: "50" });
+    if (searchText) qs.set("search", searchText);
+    const res = await fetch(`${baseApi}/api/amc/contracts/?${qs.toString()}`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.results || [];
+    return list.map((a) => ({
+      value: String(a.id),
+      label: `${a.contract_id || `AMC #${a.id}`} - ${a.customer_details?.name || a.customer_name || a.customer?.name || "Customer"} (${a.product || "Product"}) - ₹${a.annual_value}`,
+      raw: a,
+    }));
+  }, [baseApi, token]);
+
+  const loadCustomerOptions = useCallback(async (searchText, { signal } = {}) => {
+    const qs = new URLSearchParams({ limit: "50" });
+    if (searchText) qs.set("search", searchText);
+    const res = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/?${qs.toString()}`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.results || [];
+    return list.map((c) => ({
+      value: String(c.id),
+      label: `${c.name || c.company_name || c.poc_name || `Customer #${c.id}`}${c.contact_number || c.phone ? ` (${c.contact_number || c.phone})` : ""}`,
+      raw: c,
+    }));
+  }, [baseApi, token]);
+
+  const loadProductOptions = useCallback(async (searchText, { signal } = {}) => {
+    const qs = new URLSearchParams({ limit: "50" });
+    if (searchText) qs.set("search", searchText);
+    const res = await fetch(`${baseApi}/api/services/service-requests/products-lookup/?${qs.toString()}`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.results || [];
+    return list.map((p) => ({
+      value: p.name || p.display_name,
+      label: `${p.name || p.display_name}${p.code ? ` (${p.code})` : ""}`,
+      raw: p,
+    }));
+  }, [baseApi, token]);
 
   useEffect(() => {
     fetchServices();
@@ -880,11 +929,13 @@ export default function ServicePage() {
                     <span>⚙️ Link AMC Contract (Auto-fills Customer, Product & Details)</span>
                     <span className="text-[10px] text-indigo-600 font-semibold">Auto-Sync</span>
                   </label>
-                  <select
-                    value={formData.amc_contract || ""}
-                    onChange={(e) => {
-                      const amcId = e.target.value;
-                      const selectedAMC = amcContracts.find(a => String(a.id) === String(amcId));
+                  <SearchableSelect
+                    value={formData.amc_contract ? String(formData.amc_contract) : ""}
+                    loadOptions={loadAmcContractOptions}
+                    loadOnMount={false}
+                    placeholder="-- Search Active AMC Contract to Auto-fill --"
+                    onChange={(amcId, opt) => {
+                      const selectedAMC = opt?.raw || amcContracts.find((a) => String(a.id) === String(amcId));
                       if (selectedAMC) {
                         setFormData(prev => ({
                           ...prev,
@@ -897,18 +948,10 @@ export default function ServicePage() {
                           service_cost: selectedAMC.annual_value ? String(selectedAMC.annual_value) : prev.service_cost
                         }));
                       } else {
-                        setFormData(prev => ({ ...prev, amc_contract: amcId }));
+                        setFormData(prev => ({ ...prev, amc_contract: amcId || "" }));
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 border border-indigo-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white font-medium text-slate-800"
-                  >
-                    <option value="">-- Select Active AMC Contract to Auto-fill All Details --</option>
-                    {amcContracts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.contract_id || `AMC #${a.id}`} - {a.customer_name || a.customer?.name || "Customer"} ({a.product || "Product"}) - ₹{a.annual_value}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 {/* Customer Dropdown */}
@@ -916,40 +959,39 @@ export default function ServicePage() {
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                     Customer *
                   </label>
-                  <select
+                  <SearchableSelect
                     required
-                    value={formData.customer}
-                    onChange={(e) => setFormData({ ...formData, customer: e.target.value })}
-                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                  >
-                    <option value="">-- Select Customer --</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name || c.company_name || c.poc_name || `Customer #${c.id}`} {c.phone ? `(${c.phone})` : c.contact_number ? `(${c.contact_number})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                    value={formData.customer ? String(formData.customer) : ""}
+                    selectedLabel={
+                      (() => {
+                        const matched = customers.find((c) => String(c.id) === String(formData.customer));
+                        if (matched) return `${matched.name || matched.poc_name || `Customer #${matched.id}`}${matched.contact_number ? ` (${matched.contact_number})` : ""}`;
+                        if (editingService?.customer_details) return editingService.customer_details.name || `Customer #${formData.customer}`;
+                        return formData.customer ? `Customer #${formData.customer}` : "";
+                      })()
+                    }
+                    loadOptions={loadCustomerOptions}
+                    loadOnMount={false}
+                    placeholder="-- Search Customer by Name or Phone --"
+                    onChange={(custId) => setFormData({ ...formData, customer: custId })}
+                  />
                 </div>
 
                 {/* Product / Equipment Selection */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
                     <span>Product / Equipment Serviced</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Select product or type custom below</span>
+                    <span className="text-[10px] text-slate-400 font-normal">Search product or type custom below</span>
                   </label>
                   <div className="space-y-2">
-                    <select
-                      value={formData.product_name}
-                      onChange={(e) => setFormData({ ...formData, product_name: e.target.value })}
-                      className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                    >
-                      <option value="">-- Select Product from Master / Type Custom below --</option>
-                      {productList.map((p) => (
-                        <option key={p.id} value={p.name || p.display_name}>
-                          {p.name || p.display_name} {p.code ? `(${p.code})` : ""}
-                        </option>
-                      ))}
-                    </select>
+                    <SearchableSelect
+                      value={formData.product_name || ""}
+                      selectedLabel={formData.product_name || ""}
+                      loadOptions={loadProductOptions}
+                      loadOnMount={false}
+                      placeholder="-- Search Product from Master / Type Custom below --"
+                      onChange={(prodName) => setFormData({ ...formData, product_name: prodName || "" })}
+                    />
                     <input
                       type="text"
                       placeholder="Or enter custom product name (e.g. Stacker Parking / VRF AC System)..."
@@ -1212,19 +1254,21 @@ export default function ServicePage() {
 
         {/* AMC / Warranty Contract Detailed View Modal */}
         {selectedContractForView && (
-          <ContractDetailModal
-            contract={selectedContractForView}
-            baseApi={baseApi}
-            token={token}
-            onClose={() => setSelectedContractForView(null)}
-            onEdit={(amc) => {
-              setSelectedContractForView(null);
-            }}
-            onAssignTech={(amc) => {
-              setSelectedContractForView(null);
-            }}
-            onRefresh={() => fetchServices()}
-          />
+          <Suspense fallback={null}>
+            <ContractDetailModal
+              contract={selectedContractForView}
+              baseApi={baseApi}
+              token={token}
+              onClose={() => setSelectedContractForView(null)}
+              onEdit={(amc) => {
+                setSelectedContractForView(null);
+              }}
+              onAssignTech={(amc) => {
+                setSelectedContractForView(null);
+              }}
+              onRefresh={() => fetchServices()}
+            />
+          </Suspense>
         )}
 
         {/* Standalone Service Call View Modal */}

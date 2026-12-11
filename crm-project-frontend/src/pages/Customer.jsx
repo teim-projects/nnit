@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import Base from "../components/Base";
 import TableView from "../components/TableView";
 import Swal from "sweetalert2";
 import { useModulePermissions } from "../hooks/useAuth";
-import AddCustomerForm from "../components/customers/AddCustomerForm";
-import CustomerDetails from "../components/customers/CustomerDetails";
 import { IoLogoWhatsapp } from "react-icons/io5";
 import { MdEmail, MdDelete, MdRemoveRedEye, MdAdd, MdEdit, MdFileUpload } from "react-icons/md";
-import BulkImportModal from "../components/BulkImportModal";
-import SendEmailModal from "../components/SendEmailModal";
+
+const AddCustomerForm = lazy(() => import("../components/customers/AddCustomerForm"));
+const CustomerDetails = lazy(() => import("../components/customers/CustomerDetails"));
+const BulkImportModal = lazy(() => import("../components/BulkImportModal"));
+const SendEmailModal = lazy(() => import("../components/SendEmailModal"));
 
 export default function Customer() {
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
@@ -99,13 +100,8 @@ export default function Customer() {
 
   useEffect(() => { fetchData(currentPage); }, [fetchData, currentPage]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-    fetchData(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedFilters]);
-
   const handleFilterChange = useCallback((filters) => {
+    setCurrentPage(1);
     setAppliedFilters((prev) => ({ ...prev, ...filters }));
   }, []);
 
@@ -272,12 +268,14 @@ export default function Customer() {
     >
       {/* ── Customer Detail full-page view ── */}
       {detailCustomerId && (
-        <CustomerDetails
-          customerId={detailCustomerId}
-          baseApi={BASE_API}
-          token={token}
-          onBack={() => setDetailCustomerId(null)}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading customer details…</div>}>
+          <CustomerDetails
+            customerId={detailCustomerId}
+            baseApi={BASE_API}
+            token={token}
+            onBack={() => setDetailCustomerId(null)}
+          />
+        </Suspense>
       )}
 
       {/* ── Customer List ── */}
@@ -328,40 +326,52 @@ export default function Customer() {
       )} {/* end !detailCustomerId */}
 
       {/* Add / Edit Customer Modal */}
-      <AddCustomerForm
-        open={showCustomerForm}
-        onClose={() => setShowCustomerForm(false)}
-        baseApi={BASE_API}
-        customer={editingCustomer}
-        onSuccess={() => {
-          fetchData(editingCustomer ? currentPage : 1);
-          setEditingCustomer(null);
-        }}
-      />
+      {showCustomerForm && (
+        <Suspense fallback={null}>
+          <AddCustomerForm
+            open={showCustomerForm}
+            onClose={() => setShowCustomerForm(false)}
+            baseApi={BASE_API}
+            customer={editingCustomer}
+            onSuccess={() => {
+              fetchData(editingCustomer ? currentPage : 1);
+              setEditingCustomer(null);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <BulkImportModal
-        open={showBulkImportModal}
-        onClose={() => setShowBulkImportModal(false)}
-        onSuccess={() => fetchData(1)}
-        title="Import Customers (CSV)"
-        sampleCsvUrl={`${BASE_API}/lead/customer/sample-csv/`}
-        importEndpoint={`${BASE_API}/lead/customer/import-bulk/`}
-        token={token}
-        type="customers"
-      />
+      {showBulkImportModal && (
+        <Suspense fallback={null}>
+          <BulkImportModal
+            open={showBulkImportModal}
+            onClose={() => setShowBulkImportModal(false)}
+            onSuccess={() => fetchData(1)}
+            title="Import Customers (CSV)"
+            sampleCsvUrl={`${BASE_API}/lead/customer/sample-csv/`}
+            importEndpoint={`${BASE_API}/lead/customer/import-bulk/`}
+            token={token}
+            type="customers"
+          />
+        </Suspense>
+      )}
 
-      <SendEmailModal
-        open={showEmailModal}
-        onClose={() => setShowEmailModal(false)}
-        recipientEmail={emailModalData.recipientEmail}
-        recipientName={emailModalData.recipientName}
-        recipientPhone={emailModalData.recipientPhone}
-        siteName={emailModalData.siteName}
-        type={emailModalData.type || "customer"}
-        initialChannel={emailModalData.initialChannel || "email"}
-        baseApi={BASE_API}
-        token={token}
-      />
+      {showEmailModal && (
+        <Suspense fallback={null}>
+          <SendEmailModal
+            open={showEmailModal}
+            onClose={() => setShowEmailModal(false)}
+            recipientEmail={emailModalData.recipientEmail}
+            recipientName={emailModalData.recipientName}
+            recipientPhone={emailModalData.recipientPhone}
+            siteName={emailModalData.siteName}
+            type={emailModalData.type || "customer"}
+            initialChannel={emailModalData.initialChannel || "email"}
+            baseApi={BASE_API}
+            token={token}
+          />
+        </Suspense>
+      )}
     </Base>
   );
 }

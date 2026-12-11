@@ -1,8 +1,9 @@
-import { useState, useRef, useCallback, useMemo } from "react";
+import { Suspense, lazy, useState, useRef, useCallback, useMemo } from "react";
 import Base from "../components/Base";
 import InvoiceList from "../components/invoice/InvoiceList";
-import AddInvoice from "../components/invoice/AddInvoice";
 import { useModulePermissions } from "../hooks/useAuth";
+
+const AddInvoice = lazy(() => import("../components/invoice/AddInvoice"));
 
 export default function Invoice() {
   const { canView, canCreate, canEdit, canDelete, isLoading: loadingUser } = useModulePermissions("invoice");
@@ -102,10 +103,12 @@ export default function Invoice() {
 
       {/* ✅ SHOW ADD INVOICE AS MODAL OVER LIST */}
       {mode === "add" && (
-        <AddInvoice
-          id={editId}
-          onBack={goBack}
-        />
+        <Suspense fallback={null}>
+          <AddInvoice
+            id={editId}
+            onBack={goBack}
+          />
+        </Suspense>
       )}
     </Base>
   );

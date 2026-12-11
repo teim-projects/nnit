@@ -24,13 +24,58 @@ export function logoutUser(redirect = true) {
 }
 
 export function getStoredToken() {
-  return (
-    localStorage.getItem("access") ||
-    localStorage.getItem("access_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("authToken") ||
-    ""
-  );
+  const candidates = [
+    localStorage.getItem("access"),
+    localStorage.getItem("access_token"),
+    localStorage.getItem("token"),
+    localStorage.getItem("authToken")
+  ];
+  for (const val of candidates) {
+    if (val && val !== "null" && val !== "undefined" && val.trim() !== "") {
+      return val;
+    }
+  }
+  return "";
+}
+
+let activeRefreshPromise = null;
+
+/**
+ * Attempt to refresh the JWT access token using the stored refresh token.
+ * Deduplicates concurrent refresh requests across components.
+ */
+export async function refreshAccessToken(baseApi) {
+  const refresh = localStorage.getItem("refresh");
+  const cleanBase = (baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+  if (!refresh || refresh === "null" || refresh === "undefined" || !cleanBase) {
+    return "";
+  }
+
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = fetch(`${cleanBase}/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh })
+    })
+      .then(async (res) => {
+        if (!res.ok) return "";
+        const data = await res.json().catch(() => ({}));
+        const nextAccess = data.access || data.access_token || "";
+        if (nextAccess) {
+          localStorage.setItem("access", nextAccess);
+          if (data.refresh) {
+            localStorage.setItem("refresh", data.refresh);
+          }
+        }
+        return nextAccess;
+      })
+      .catch(() => "")
+      .finally(() => {
+        activeRefreshPromise = null;
+      });
+  }
+
+  return activeRefreshPromise;
 }
 
 /**

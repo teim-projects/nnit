@@ -12,7 +12,7 @@ class AMCCycleInline(admin.TabularInline):
 class AMCContractAdmin(admin.ModelAdmin):
     list_display = ['contract_id', 'customer', 'product', 'amc_type', 'start_date', 'end_date', 'annual_value', 'status']
     list_filter = ['status', 'amc_type', 'payment_frequency', 'created_at']
-    search_fields = ['contract_id', 'customer__name', 'customer__company_name', 'product', 'project_name']
+    search_fields = ['contract_id', 'customer__name', 'customer__contact_number', 'product', 'project_name']
     readonly_fields = ['contract_id', 'created_at', 'updated_at']
     inlines = [AMCCycleInline]
 

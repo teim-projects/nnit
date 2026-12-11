@@ -71,9 +71,13 @@ class AMCContractSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
     def get_service_requests(self, obj):
-        """Safely get service requests with error handling"""
+        """Safely get service requests without N+1 queries when prefetched."""
         try:
-            service_reqs = obj.service_requests.all()
+            cache = getattr(obj, '_prefetched_objects_cache', None)
+            if cache and 'service_requests' in cache:
+                service_reqs = cache['service_requests']
+            else:
+                service_reqs = obj.service_requests.select_related('assigned_technician').all()
             return SimpleServiceRequestSerializer(service_reqs, many=True).data
         except Exception as e:
             print(f"Error serializing service_requests for AMC {obj.id}: {str(e)}")

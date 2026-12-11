@@ -51,7 +51,8 @@ import {
   FiActivity,
   FiX,
   FiChevronLeft,
-  FiChevronRight
+  FiChevronRight,
+  FiMaximize2
 } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import Swal from "sweetalert2";
@@ -118,6 +119,44 @@ const CustomTreemapContent = (props) => {
   );
 };
 
+const REPORT_HEADER_THEMES = {
+  cyan: "bg-[#00acc1]",
+  blue: "bg-[#0277bd]",
+  rose: "bg-[#d81b60]",
+  amber: "bg-[#f59e0b]"
+};
+
+function ReportChartCard({ title, theme = "blue", badge, onExpand, children }) {
+  const headerBg = REPORT_HEADER_THEMES[theme] || REPORT_HEADER_THEMES.blue;
+  return (
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col h-full">
+      <div className={`${headerBg} px-4 py-2.5 flex items-center justify-between gap-3 min-h-[44px]`}>
+        <h3 className="text-sm font-bold text-white tracking-wide truncate">{title}</h3>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {badge && (
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-white/20 text-white">
+              {badge}
+            </span>
+          )}
+          {onExpand && (
+            <button
+              type="button"
+              onClick={onExpand}
+              title="Expand chart"
+              className="p-1.5 rounded-md bg-white/20 hover:bg-white/30 text-white transition cursor-pointer"
+            >
+              <FiMaximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="p-4 sm:p-5 flex-1">
+        <div className="h-[360px] sm:h-[380px] w-full">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export default function ReportsAnalytics() {
   const navigate = useNavigate();
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
@@ -127,6 +166,7 @@ export default function ReportsAnalytics() {
   const [activeTab, setActiveTab] = useState("revenue"); // revenue, lead, product, segment, role_access
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [expandedChart, setExpandedChart] = useState(null);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -180,12 +220,12 @@ export default function ReportsAnalytics() {
 
     try {
       const [leads, customers, quotations, products, staff, roles] = await Promise.all([
-        safeFetch(`${BASE_API}/lead/lead/?page_size=1000`),
-        safeFetch(`${BASE_API}/lead/customer/?page_size=1000`),
-        safeFetch(`${BASE_API}/api/quotation/quotation/?page_size=1000`),
-        safeFetch(`${BASE_API}/parking/products/?page_size=1000`),
-        safeFetch(`${BASE_API}/auth/staff/?page_size=1000`),
-        safeFetch(`${BASE_API}/auth/role/?page_size=1000`)
+        safeFetch(`${BASE_API}/lead/lead/?limit=100`),
+        safeFetch(`${BASE_API}/lead/customer/?limit=100`),
+        safeFetch(`${BASE_API}/api/quotation/quotation/?limit=100`),
+        safeFetch(`${BASE_API}/parking/products/?limit=100`),
+        safeFetch(`${BASE_API}/auth/staff/?limit=100`),
+        safeFetch(`${BASE_API}/auth/roles/?limit=100`)
       ]);
 
       setDbLeads(leads);
@@ -212,11 +252,12 @@ export default function ReportsAnalytics() {
       const name = `${s.first_name || ""} ${s.last_name || ""}`.trim() || s.username || s.email;
       if (name) spSet.add(name);
     });
-    if (spSet.size === 0) {
-      spSet.add("Pravin Dare");
-    }
+    dbQuotations.forEach((q) => {
+      const sp = q.created_by_name || q.salesperson || q.sales_person_name || q.assigned_to_name;
+      if (sp) spSet.add(sp);
+    });
     return Array.from(spSet);
-  }, [dbStaff]);
+  }, [dbStaff, dbQuotations]);
 
   // 3. Dynamic Tab-Specific Filter Options
   const filterOptions = useMemo(() => {
@@ -293,7 +334,35 @@ export default function ReportsAnalytics() {
 
   // 4. Tab-Specific Filtered Datasets
   const filteredDatasets = useMemo(() => {
+    const matchesDateRange = (item) => {
+      if (filters.dateRange === "All") return true;
+      const rawDate = item?.created_at || item?.date || item?.updated_at;
+      if (!rawDate) return true;
+      const d = new Date(rawDate);
+      if (isNaN(d.getTime())) return true;
+      const now = new Date();
+      if (filters.dateRange === "Today") {
+        return d.toDateString() === now.toDateString();
+      }
+      if (filters.dateRange === "This Week") {
+        const weekAgo = new Date(now);
+        weekAgo.setDate(now.getDate() - 7);
+        return d >= weekAgo;
+      }
+      if (filters.dateRange === "This Month") {
+        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+      }
+      if (filters.dateRange === "Q1 2026") {
+        return d.getFullYear() === 2026 && d.getMonth() >= 0 && d.getMonth() <= 2;
+      }
+      if (filters.dateRange === "Year 2026") {
+        return d.getFullYear() === 2026;
+      }
+      return true;
+    };
+
     let leads = dbLeads.filter((l) => {
+      if (!matchesDateRange(l)) return false;
       if (filters.leadSource !== "All") {
         const src = l.lead_source ? l.lead_source.replace(/_/g, " ").toUpperCase() : "DIRECT";
         if (src !== filters.leadSource) return false;
@@ -307,8 +376,9 @@ export default function ReportsAnalytics() {
     });
 
     let quotations = dbQuotations.filter((q) => {
+      if (!matchesDateRange(q)) return false;
       if (filters.salesperson !== "All") {
-        const sp = q.created_by_name || q.salesperson || q.sales_person_name || q.assigned_to_name || "Pravin Dare";
+        const sp = q.created_by_name || q.salesperson || q.sales_person_name || q.assigned_to_name || "Unassigned";
         if (sp !== filters.salesperson) return false;
       }
       return true;
@@ -329,6 +399,7 @@ export default function ReportsAnalytics() {
     });
 
     let customers = dbCustomers.filter((c) => {
+      if (!matchesDateRange(c)) return false;
       if (filters.city !== "All") {
         const city = c.city || c.address || "";
         if (!city.includes(filters.city)) return false;
@@ -373,7 +444,7 @@ export default function ReportsAnalytics() {
     };
 
     const calculatedRev = quotations.reduce((acc, q) => acc + getQuotationValue(q), 0);
-    const totalRevenueSum = calculatedRev > 0 ? calculatedRev : 485000;
+    const totalRevenueSum = calculatedRev;
 
     const formatCurrency = (num) => {
       if (num >= 10000000) return "₹" + (num / 10000000).toFixed(2) + "Cr";
@@ -381,28 +452,24 @@ export default function ReportsAnalytics() {
       return "₹" + Math.round(num).toLocaleString("en-IN");
     };
 
-    // Salesperson revenue
+    // Salesperson revenue (100% real quotations)
     const salespersonMap = {};
+    const salespersonQuotesMap = {};
     quotations.forEach((q) => {
-      const sp = q.created_by_name || q.salesperson || q.sales_person_name || q.assigned_to_name || "Pravin Dare";
+      const sp = q.created_by_name || q.salesperson || q.sales_person_name || q.assigned_to_name || "Unassigned";
       const val = getQuotationValue(q);
-      salespersonMap[sp] = (salespersonMap[sp] || 0) + (val > 0 ? val : 120000);
+      salespersonMap[sp] = (salespersonMap[sp] || 0) + val;
+      salespersonQuotesMap[sp] = (salespersonQuotesMap[sp] || 0) + 1;
     });
-
-    if (Object.keys(salespersonMap).length === 0) {
-      realSalespersonsList.forEach((spName) => {
-        salespersonMap[spName] = totalRevenueSum;
-      });
-    }
 
     let salespersonsList = Object.keys(salespersonMap).map((spName, i) => ({
       id: i + 1,
       name: spName,
       amount: salespersonMap[spName],
-      quotes: quotations.length || 1
-    }));
+      quotes: salespersonQuotesMap[spName] || 0
+    })).sort((a, b) => b.amount - a.amount);
 
-    // TAB 1: REVENUE CHARTS
+    // TAB 1: REVENUE CHARTS (100% real data)
     const monMap = {};
     const monthsList = [];
     for (let i = 5; i >= 0; i--) {
@@ -411,46 +478,49 @@ export default function ReportsAnalytics() {
       const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       const mName = d.toLocaleDateString("en-IN", { month: "short" });
       monthsList.push(k);
-      monMap[k] = { month: mName, revenue: 0, target: 0, leads: 0, customers: 0 };
+      monMap[k] = { month: mName, revenue: 0, leads: 0, leadsConverted: 0, customers: 0, customersConverted: 0 };
     }
 
     quotations.forEach((q) => {
       const d = new Date(q.created_at || q.date);
+      if (isNaN(d.getTime())) return;
       const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      if (monMap[k]) monMap[k].revenue += getQuotationValue(q) || 80000;
+      if (monMap[k]) monMap[k].revenue += getQuotationValue(q);
     });
 
     leads.forEach((l) => {
       const d = new Date(l.created_at || l.date);
+      if (isNaN(d.getTime())) return;
       const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      if (monMap[k]) monMap[k].leads += 1;
+      if (monMap[k]) {
+        monMap[k].leads += 1;
+        const st = (l.status || "").toLowerCase();
+        if (st.includes("win") || st === "closed") monMap[k].leadsConverted += 1;
+      }
     });
 
     customers.forEach((c) => {
       const d = new Date(c.created_at || c.date);
+      if (isNaN(d.getTime())) return;
       const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      if (monMap[k]) monMap[k].customers += 1;
+      if (monMap[k]) {
+        if (c.is_lead_only) monMap[k].customers += 1;
+        else monMap[k].customersConverted += 1;
+      }
     });
 
-    const monthlyTrendChart = monthsList.map((k) => {
-      const rev = monMap[k].revenue || 75000;
-      return {
-        ...monMap[k],
-        revenue: rev,
-        target: Math.round(rev * 1.25)
-      };
-    });
+    const monthlyTrendChart = monthsList.map((k) => ({
+      ...monMap[k],
+      revenue: monMap[k].revenue
+    }));
 
     let smallDeals = 0, medDeals = 0, largeDeals = 0;
     quotations.forEach((q) => {
-      const val = getQuotationValue(q) || 120000;
+      const val = getQuotationValue(q);
       if (val < 100000) smallDeals++;
       else if (val <= 500000) medDeals++;
       else largeDeals++;
     });
-    if (smallDeals === 0 && medDeals === 0 && largeDeals === 0) {
-      smallDeals = 1; medDeals = 3; largeDeals = 2;
-    }
     const dealSizeBarChart = [
       { name: "Small (<₹1L)", deals: smallDeals, fill: "#3b82f6" },
       { name: "Medium (₹1L-₹5L)", deals: medDeals, fill: "#8b5cf6" },
@@ -459,19 +529,14 @@ export default function ReportsAnalytics() {
 
     const salespersonHorizontalChart = salespersonsList.slice(0, 6);
 
-    const revenueScatterChart = quotations.slice(0, 10).map((q, i) => ({
-      x: getQuotationValue(q) || (i + 1) * 80000,
-      y: (i + 1) * 10,
+    const revenueScatterChart = quotations.slice(0, 20).map((q, i) => ({
+      x: getQuotationValue(q),
+      y: i + 1,
       z: 100,
       name: q.quotation_number || `Quote #${i + 1}`
     }));
-    if (revenueScatterChart.length === 0) {
-      for (let i = 1; i <= 6; i++) {
-        revenueScatterChart.push({ x: i * 75000, y: i * 15, z: 100, name: `Sample Deal ${i}` });
-      }
-    }
 
-    // TAB 2: LEAD CHARTS
+    // TAB 2: LEAD CHARTS (100% real data)
     const statusMap = { open: 0, closed: 0, close_win: 0, close_loss: 0, in_process: 0 };
     leads.forEach((l) => {
       const st = (l.status || "open").toLowerCase();
@@ -482,16 +547,16 @@ export default function ReportsAnalytics() {
     });
 
     const leadStatusDonutChart = [
-      { name: "Open Pipeline", value: statusMap.open || 1, color: "#3b82f6" },
-      { name: "Closed Won", value: statusMap.closed || 1, color: "#10b981" },
-      { name: "In Process", value: statusMap.in_process || 1, color: "#f59e0b" },
-      { name: "Closed Loss", value: statusMap.close_loss || 0, color: "#ef4444" }
+      { name: "Open Pipeline", value: statusMap.open, color: "#3b82f6" },
+      { name: "Closed Won", value: statusMap.closed, color: "#10b981" },
+      { name: "In Process", value: statusMap.in_process, color: "#f59e0b" },
+      { name: "Closed Loss", value: statusMap.close_loss, color: "#ef4444" }
     ].filter((d) => d.value > 0);
 
     const monthlyLeadLineChart = monthlyTrendChart.map((m) => ({
       month: m.month,
-      leads: m.leads || Math.floor(Math.random() * 8) + 2,
-      converted: Math.floor((m.leads || 4) * 0.4)
+      leads: m.leads,
+      converted: m.leadsConverted
     }));
 
     const leadSourceStackedMap = {};
@@ -502,11 +567,6 @@ export default function ReportsAnalytics() {
       if (st.includes("win") || st === "closed") leadSourceStackedMap[src].closed++;
       else leadSourceStackedMap[src].open++;
     });
-    if (Object.keys(leadSourceStackedMap).length === 0) {
-      leadSourceStackedMap["DIRECT"] = { open: 4, closed: 3 };
-      leadSourceStackedMap["WEBSITE"] = { open: 2, closed: 2 };
-      leadSourceStackedMap["REFERRAL"] = { open: 3, closed: 1 };
-    }
 
     const leadSourceStackedChart = Object.keys(leadSourceStackedMap).map((src) => ({
       name: src,
@@ -515,13 +575,13 @@ export default function ReportsAnalytics() {
     }));
 
     const leadFunnelStageChart = [
-      { stage: "1. Total Leads", count: leads.length || 10, fill: "#3b82f6" },
-      { stage: "2. Contacted", count: Math.round((leads.length || 10) * 0.8), fill: "#8b5cf6" },
-      { stage: "3. In Proposal", count: statusMap.in_process || 4, fill: "#f59e0b" },
-      { stage: "4. Closed Won", count: statusMap.closed || 3, fill: "#10b981" }
+      { stage: "1. Total Leads", count: leads.length, fill: "#3b82f6" },
+      { stage: "2. Open", count: statusMap.open, fill: "#8b5cf6" },
+      { stage: "3. In Process", count: statusMap.in_process, fill: "#f59e0b" },
+      { stage: "4. Closed Won", count: statusMap.closed, fill: "#10b981" }
     ];
 
-    // TAB 3: PRODUCT CHARTS
+    // TAB 3: PRODUCT CHARTS (100% real data)
     const prodCategoryMap = {};
     let totalPrice = 0;
     let maxPrice = 0;
@@ -538,13 +598,6 @@ export default function ReportsAnalytics() {
       value: prodCategoryMap[cat],
       color: CHART_COLORS[i % CHART_COLORS.length]
     }));
-    if (productCategoryTreemapChart.length === 0) {
-      productCategoryTreemapChart.push(
-        { name: "Stack Parking", value: 6, color: "#3b82f6" },
-        { name: "Puzzle System", value: 4, color: "#10b981" },
-        { name: "Tower Parking", value: 3, color: "#8b5cf6" }
-      );
-    }
 
     let under1L = 0, midPrice = 0, highPrice = 0;
     products.forEach((p) => {
@@ -553,25 +606,20 @@ export default function ReportsAnalytics() {
       else if (pr <= 500000) midPrice++;
       else highPrice++;
     });
-    if (under1L === 0 && midPrice === 0 && highPrice === 0) {
-      under1L = 2; midPrice = 3; highPrice = 1;
-    }
     const productPricePieChart = [
       { name: "Economy (<₹1L)", value: under1L, color: "#06b6d4" },
       { name: "Standard (₹1L-₹5L)", value: midPrice, color: "#ec4899" },
       { name: "Premium (>₹5L)", value: highPrice, color: "#8b5cf6" }
-    ];
+    ].filter((d) => d.value > 0);
 
-    const topProductsHorizontalChart = products.slice(0, 6).map((p, i) => ({
-      name: (p.product_name || p.name || "Product").slice(0, 15),
-      price: parseFloat(p.price || 0) || (i + 1) * 60000,
-      color: CHART_COLORS[i % CHART_COLORS.length]
-    }));
-    if (topProductsHorizontalChart.length === 0) {
-      for (let i = 1; i <= 5; i++) {
-        topProductsHorizontalChart.push({ name: `Product Model ${i}`, price: i * 90000, color: CHART_COLORS[i] });
-      }
-    }
+    const topProductsHorizontalChart = [...products]
+      .sort((a, b) => parseFloat(b.price || 0) - parseFloat(a.price || 0))
+      .slice(0, 8)
+      .map((p, i) => ({
+        name: (p.product_name || p.name || "Product").slice(0, 20),
+        price: parseFloat(p.price || 0),
+        color: CHART_COLORS[i % CHART_COLORS.length]
+      }));
 
     const productCategoryColumnChart = Object.keys(prodCategoryMap).map((cat, i) => ({
       name: cat,
@@ -581,16 +629,16 @@ export default function ReportsAnalytics() {
 
     const avgPrice = products.length > 0 ? totalPrice / products.length : 0;
 
-    // TAB 4: CUSTOMER SEGMENT CHARTS
+    // TAB 4: CUSTOMER SEGMENT CHARTS (100% real data)
     const monthlyCustomerMultiLineChart = monthlyTrendChart.map((m) => ({
       month: m.month,
-      direct: m.customers || Math.floor(Math.random() * 4) + 1,
-      converted: Math.floor((m.leads || 4) * 0.3) + 1
+      direct: m.customers,
+      converted: m.customersConverted
     }));
 
     const cityMap = {};
     customers.forEach((c) => {
-      const city = c.city || c.address || c.name || "Customer Account";
+      const city = c.city || c.address || "Unspecified";
       cityMap[city] = (cityMap[city] || 0) + 1;
     });
 
@@ -600,21 +648,23 @@ export default function ReportsAnalytics() {
       color: CHART_COLORS[i % CHART_COLORS.length]
     }));
 
-    const customerCityHorizontalChart = Object.keys(cityMap).map((city, i) => ({
-      name: city,
-      value: cityMap[city],
-      color: CHART_COLORS[i % CHART_COLORS.length]
-    })).slice(0, 6);
+    const customerCityHorizontalChart = Object.keys(cityMap)
+      .sort((a, b) => cityMap[b] - cityMap[a])
+      .map((city, i) => ({
+        name: city,
+        value: cityMap[city],
+        color: CHART_COLORS[i % CHART_COLORS.length]
+      }))
+      .slice(0, 8);
 
-    const leadConversionsCount = customers.filter((c) => !c.is_lead_only).length || 15;
-    const directAccountsCount = customers.length > leadConversionsCount ? customers.length - leadConversionsCount : 12;
+    const leadConversionsCount = customers.filter((c) => !c.is_lead_only).length;
+    const directAccountsCount = customers.filter((c) => c.is_lead_only).length;
     const customerTypeDonutChart = [
-      { name: "Converted Leads", value: leadConversionsCount, color: "#10b981" },
-      { name: "Direct Client Accounts", value: directAccountsCount, color: "#3b82f6" },
-      { name: "AMC Subscriptions", value: Math.round(customers.length * 0.25) || 5, color: "#f59e0b" }
-    ];
+      { name: "Converted Customers", value: leadConversionsCount, color: "#10b981" },
+      { name: "Lead-Only Accounts", value: directAccountsCount, color: "#3b82f6" }
+    ].filter((d) => d.value > 0);
 
-    // TAB 5: ROLE & ACCOUNTS CHARTS
+    // TAB 5: ROLE & ACCOUNTS CHARTS (100% real data)
     const roleDistributionMap = {};
     let activeUsersCount = 0, inactiveUsersCount = 0;
     staff.forEach((s) => {
@@ -629,22 +679,16 @@ export default function ReportsAnalytics() {
       }
     });
 
-    if (Object.keys(roleDistributionMap).length === 0) {
-      roleDistributionMap["Admin"] = { active: 2, inactive: 0 };
-      roleDistributionMap["Sales"] = { active: 4, inactive: 1 };
-      roleDistributionMap["Designer"] = { active: 2, inactive: 0 };
-      roleDistributionMap["Technician"] = { active: 3, inactive: 0 };
-      activeUsersCount = 11;
-      inactiveUsersCount = 1;
-    }
-
     const staffRoleStackedBarChart = Object.keys(roleDistributionMap).map((r) => ({
       role: r,
       active: roleDistributionMap[r].active,
       inactive: roleDistributionMap[r].inactive
     }));
 
-    const activeRatioVal = Math.round((activeUsersCount / (activeUsersCount + inactiveUsersCount || 1)) * 100);
+    const activeRatioVal =
+      activeUsersCount + inactiveUsersCount > 0
+        ? Math.round((activeUsersCount / (activeUsersCount + inactiveUsersCount)) * 100)
+        : 0;
     const accountSecurityRadialGaugeChart = [
       { name: "Active Account Rate", value: activeRatioVal, fill: "#10b981" }
     ];
@@ -664,7 +708,7 @@ export default function ReportsAnalytics() {
     const resetRequests = JSON.parse(localStorage.getItem("nnit_password_reset_requests") || "[]");
     const pendingResetsCount = resetRequests.filter((r) => r.status === "pending").length;
 
-    const avgQuoteVal = quotations.length > 0 ? totalRevenueSum / quotations.length : totalRevenueSum;
+    const avgQuoteVal = quotations.length > 0 ? totalRevenueSum / quotations.length : 0;
 
     return {
       totalRevenueStr: formatCurrency(totalRevenueSum),
@@ -675,7 +719,7 @@ export default function ReportsAnalytics() {
       totalRevenueNum: totalRevenueSum,
       totalLeadsNum: leads.length,
       totalCustomersNum: customers.length,
-      totalStaffNum: staff.length || 5,
+      totalStaffNum: staff.length,
       totalRolesNum: dbRoles.length || Object.keys(roleDistributionMap).length,
       pendingResetsCount,
       prodCategoryCount: Object.keys(prodCategoryMap).length,
@@ -703,7 +747,7 @@ export default function ReportsAnalytics() {
       roleAccessHorizontalChart,
       accessHierarchyDonutChart
     };
-  }, [filteredDatasets, realSalespersonsList, dbRoles]);
+  }, [filteredDatasets, dbRoles]);
 
   // Deletion Handler
   const handleDeleteItem = async (id, type, name = "Item") => {
@@ -879,76 +923,13 @@ export default function ReportsAnalytics() {
   const totalTotal = (val) => val;
 
   return (
-    <Base title="Report & Analytics">
-      <div className="space-y-6 pb-12">
+    <Base title="Sales Dashboard">
+      <div className="min-h-full bg-slate-100/70">
 
-        {/* ── Top Header Bar ── */}
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight flex items-center gap-2.5">
-              <span>Reports & Business Analytics</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 shadow-2xs">
-                ● Live REST API
-              </span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              Real-time insights across {dbQuotations.length} Quotations, {dbLeads.length} Leads, {dbCustomers.length} Customers, {dbProducts.length} Products, and {dbStaff.length} Accounts.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Quick Date Presets */}
-            <div className="flex items-center bg-slate-100/90 rounded-xl p-1 text-xs">
-              {["All", "Today", "This Month", "Year 2026"].map((dOption) => (
-                <button
-                  key={dOption}
-                  onClick={() => handleFilterChange("dateRange", dOption)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition ${
-                    filters.dateRange === dOption
-                      ? "bg-white text-indigo-700 shadow-xs font-bold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {dOption}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={loadDatabaseRecords}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition"
-              title="Sync latest live data from database"
-            >
-              <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-indigo-600" : ""}`} />
-              <span>Sync</span>
-            </button>
-
-            <button
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition shadow-xs"
-              title="Download active view dataset as CSV"
-            >
-              <FiFileText className="w-3.5 h-3.5" />
-              <span>CSV Export</span>
-            </button>
-
-            <button
-              onClick={handleExportJSON}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition shadow-xs"
-              title="Download full analytics JSON report"
-            >
-              <FiDownload className="w-3.5 h-3.5" />
-              <span>JSON Report</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ── Tabs Navigation & Quick Search Bar ── */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-
-            {/* 5 Pill Tabs */}
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none p-1 bg-slate-100/80 rounded-xl shrink-0">
+        {/* ── Top Tab Navigation Bar (Matching Inventory Dashboard) ── */}
+        <div className="bg-blue-50/80 border-b border-slate-200 sticky top-0 z-20 backdrop-blur-sm">
+          <div className="w-full px-4 sm:px-6">
+            <div className="flex items-center overflow-x-auto scrollbar-none">
               {[
                 { id: "revenue", label: "Revenue Analysis", icon: FiTrendingUp },
                 { id: "lead", label: "Lead Analysis", icon: FiUsers },
@@ -961,44 +942,112 @@ export default function ReportsAnalytics() {
                 return (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all shrink-0 ${
+                    className={`relative flex items-center gap-2 px-5 py-3.5 text-sm whitespace-nowrap transition-all cursor-pointer border-b-2 ${
                       active
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
+                        ? "bg-white text-slate-900 font-semibold border-blue-600 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/50 font-medium border-transparent"
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className={`w-4 h-4 ${active ? "text-blue-600" : "text-slate-400"}`} />
                     <span>{tab.label}</span>
                   </button>
                 );
               })}
             </div>
+          </div>
+        </div>
 
-            {/* Quick Search & Active Filter Counter */}
-            <div className="flex items-center gap-2 w-full lg:w-auto">
+        <div className="w-full px-4 sm:px-6 py-5 space-y-5 pb-12">
+
+        {/* ── Top Header Bar ── */}
+        <div className="bg-white p-4 sm:p-5 rounded-xl shadow-xs border border-slate-200 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5">
+                <span>Sales Dashboard</span>
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                  ● Live
+                </span>
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Real-time insights across {dbQuotations.length} Quotations, {dbLeads.length} Leads, {dbCustomers.length} Customers, {dbProducts.length} Products, and {dbStaff.length} Accounts.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-slate-100 rounded-lg p-1 text-xs">
+                {["All", "Today", "This Month", "Year 2026"].map((dOption) => (
+                  <button
+                    key={dOption}
+                    onClick={() => handleFilterChange("dateRange", dOption)}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                      filters.dateRange === dOption
+                        ? "bg-white text-blue-700 shadow-2xs font-bold"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {dOption}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={loadDatabaseRecords}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
+                title="Sync latest live data from database"
+              >
+                <FiRefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-600" : ""}`} />
+                <span>Refresh</span>
+              </button>
+
+              <button
+                onClick={handleExportCSV}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition shadow-xs cursor-pointer"
+                title="Download active view dataset as CSV"
+              >
+                <FiFileText className="w-3.5 h-3.5" />
+                <span>CSV Export</span>
+              </button>
+
+              <button
+                onClick={handleExportJSON}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition shadow-xs cursor-pointer"
+                title="Download full analytics JSON report"
+              >
+                <FiDownload className="w-3.5 h-3.5" />
+                <span>JSON Report</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <div className="text-xs text-slate-500 font-medium">
+              Showing analytics for <span className="font-bold text-slate-800">{activeTab === "revenue" ? "Revenue Analysis" : activeTab === "lead" ? "Lead Analysis" : activeTab === "product" ? "Product Analysis" : activeTab === "segment" ? "Customer Segment" : "Account & Role Access"}</span>
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               {activeFilterCount > 0 && (
                 <button
                   onClick={resetAllFilters}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-xl text-xs font-bold border border-rose-200 transition shrink-0"
+                  className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-lg text-xs font-semibold border border-rose-200 transition shrink-0 cursor-pointer"
                 >
                   <FiX className="w-3.5 h-3.5" />
                   <span>Reset ({activeFilterCount})</span>
                 </button>
               )}
 
-              <div className="relative w-full lg:w-64">
+              <div className="relative w-full sm:w-72">
                 <input
                   type="text"
                   placeholder="Search report records..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                 />
                 <FiSearch className="absolute left-3 top-2.5 text-slate-400 w-3.5 h-3.5" />
               </div>
             </div>
-
           </div>
         </div>
 
@@ -1122,107 +1171,84 @@ export default function ReportsAnalytics() {
               </div>
 
               {/* 4 EXCLUSIVE REVENUE CHARTS (2x2 GRID) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-                {/* 1. Monthly Revenue Area Chart */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiTrendingUp className="text-indigo-600" />
-                      Monthly Revenue Growth Trajectory
-                    </h3>
-                    <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md">Area Gradient</span>
-                  </div>
-                  <div className="h-64 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {(() => {
+                  const renderRevTrend = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={realAnalytics.monthlyTrendChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                      <AreaChart data={realAnalytics.monthlyTrendChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
                         <defs>
                           <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                            <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                            <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.02} />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="month" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={70} />
                         <Tooltip content={<CustomTooltip unit="₹" />} />
-                        <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#6366f1" strokeWidth={3} fill="url(#revGrad)" dot={{ r: 4, fill: "#6366f1" }} />
+                        <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#0891b2" strokeWidth={3} fill="url(#revGrad)" dot={{ r: 4, fill: "#0891b2" }} />
                       </AreaChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 2. Salesperson Revenue Horizontal Bar Chart */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-emerald-600" />
-                      Salesperson Revenue Ranking
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md">Horizontal Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderSalespersonRank = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart layout="vertical" data={realAnalytics.salespersonHorizontalChart} margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                        <XAxis type="number" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis dataKey="name" type="category" tick={{ fill: "#64748b", fontSize: 10 }} width={80} />
+                      <BarChart layout="vertical" data={realAnalytics.salespersonHorizontalChart} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis dataKey="name" type="category" tick={{ fill: "#334155", fontSize: 11 }} width={130} />
                         <Tooltip content={<CustomTooltip unit="₹" />} />
-                        <Bar dataKey="amount" fill="#10b981" radius={[0, 6, 6, 0]} barSize={20} />
+                        <Bar dataKey="amount" name="Revenue" fill="#3b82f6" radius={[0, 6, 6, 0]} maxBarSize={30} />
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 3. Deal Size Breakdown Column Bar Chart */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-purple-600" />
-                      Deal Size Category Volume
-                    </h3>
-                    <span className="text-xs font-bold text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-md">Column Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderDealSizes = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={realAnalytics.dealSizeBarChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="name" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <BarChart data={realAnalytics.dealSizeBarChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Deals" />} />
-                        <Bar dataKey="deals" name="Deals Count" radius={[6, 6, 0, 0]} barSize={34}>
+                        <Bar dataKey="deals" name="Deals Count" radius={[6, 6, 0, 0]} maxBarSize={48}>
                           {realAnalytics.dealSizeBarChart.map((entry, index) => (
                             <Cell key={`cell-${index}`} fill={entry.fill} />
                           ))}
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 4. Quotation Deal Size Scatter Plot */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiActivity className="text-pink-600" />
-                      Quotation Value Distribution
-                    </h3>
-                    <span className="text-xs font-bold text-pink-600 bg-pink-50 px-2.5 py-0.5 rounded-md">Scatter Plot</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderQuoteScatter = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis type="number" dataKey="x" name="Amount (₹)" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis type="number" dataKey="y" name="Quote Index" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <ZAxis type="number" dataKey="z" range={[60, 200]} name="Score" />
+                      <ScatterChart margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis type="number" dataKey="x" name="Amount (₹)" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis type="number" dataKey="y" name="Quote Index" tick={{ fill: "#475569", fontSize: 11 }} width={50} />
+                        <ZAxis type="number" dataKey="z" range={[70, 220]} name="Score" />
                         <Tooltip cursor={{ strokeDasharray: "3 3" }} content={<CustomTooltip unit="₹" />} />
-                        <Scatter name="Quotations" data={realAnalytics.revenueScatterChart} fill="#ec4899" />
+                        <Scatter name="Quotations" data={realAnalytics.revenueScatterChart} fill="#f59e0b" />
                       </ScatterChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
+                  return (
+                    <>
+                      <ReportChartCard title="Monthly Revenue" theme="cyan" badge="Trend" onExpand={() => setExpandedChart({ title: "Monthly Revenue", theme: "cyan", render: renderRevTrend })}>
+                        {renderRevTrend()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Salesperson Revenue" theme="blue" badge="Ranking" onExpand={() => setExpandedChart({ title: "Salesperson Revenue", theme: "blue", render: renderSalespersonRank })}>
+                        {renderSalespersonRank()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Deal Size Breakdown" theme="rose" badge="Volume" onExpand={() => setExpandedChart({ title: "Deal Size Breakdown", theme: "rose", render: renderDealSizes })}>
+                        {renderDealSizes()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Quotation Values" theme="amber" badge="Spread" onExpand={() => setExpandedChart({ title: "Quotation Values", theme: "amber", render: renderQuoteScatter })}>
+                        {renderQuoteScatter()}
+                      </ReportChartCard>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Salesperson Table */}
@@ -1393,106 +1419,83 @@ export default function ReportsAnalytics() {
               </div>
 
               {/* 4 EXCLUSIVE LEAD CHARTS (2x2 GRID) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-                {/* 1. Lead Pipeline Donut Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiPieChart className="text-indigo-600" />
-                      Lead Pipeline Status Breakdown
-                    </h3>
-                    <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md">Donut Ring</span>
-                  </div>
-                  <div className="h-64 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {(() => {
+                  const renderLeadDonut = () => (
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={realAnalytics.leadStatusDonutChart} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={4} dataKey="value">
+                        <Pie data={realAnalytics.leadStatusDonutChart} cx="50%" cy="50%" innerRadius={76} outerRadius={126} paddingAngle={4} dataKey="value">
                           {realAnalytics.leadStatusDonutChart.map((entry) => (
                             <Cell key={entry.name} fill={entry.color} />
                           ))}
                         </Pie>
                         <Tooltip content={<CustomTooltip unit="Leads" />} />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 2. Monthly Acquisition Curved Line Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiTrendingUp className="text-blue-600" />
-                      Lead Acquisition Trajectory
-                    </h3>
-                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">Curved Spline Line</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderLeadLine = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={realAnalytics.monthlyLeadLineChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <LineChart data={realAnalytics.monthlyLeadLineChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="month" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Leads" />} />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
                         <Line type="monotone" dataKey="leads" name="Total Leads" stroke="#3b82f6" strokeWidth={3} dot={{ r: 5, fill: "#3b82f6" }} />
                         <Line type="monotone" dataKey="converted" name="Converted" stroke="#10b981" strokeWidth={3} dot={{ r: 5, fill: "#10b981" }} />
                       </LineChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 3. Lead Source Stacked Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-emerald-600" />
-                      Acquisition Channel Breakdown
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md">Stacked Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderLeadSources = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={realAnalytics.leadSourceStackedChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="name" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <BarChart data={realAnalytics.leadSourceStackedChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Leads" />} />
-                        <Legend />
-                        <Bar dataKey="open" name="Open Leads" stackId="a" fill="#3b82f6" barSize={32} />
-                        <Bar dataKey="closed" name="Closed Won" stackId="a" fill="#10b981" radius={[6, 6, 0, 0]} barSize={32} />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
+                        <Bar dataKey="open" name="Open Leads" stackId="a" fill="#3b82f6" maxBarSize={44} />
+                        <Bar dataKey="closed" name="Closed Won" stackId="a" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={44} />
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 4. Lead Pipeline Stage Funnel Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiLayers className="text-purple-600" />
-                      Pipeline Stage Conversion Volume
-                    </h3>
-                    <span className="text-xs font-bold text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-md">Funnel Step Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderLeadStages = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={realAnalytics.leadFunnelStageChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="stage" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 10 }} />
+                      <BarChart data={realAnalytics.leadFunnelStageChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="stage" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Leads" />} />
-                        <Bar dataKey="count" name="Volume" radius={[6, 6, 0, 0]} barSize={34}>
+                        <Bar dataKey="count" name="Leads" radius={[6, 6, 0, 0]} maxBarSize={48}>
                           {realAnalytics.leadFunnelStageChart.map((entry, index) => (
                             <Cell key={`cell-${index}`} fill={entry.fill} />
                           ))}
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
+                  return (
+                    <>
+                      <ReportChartCard title="Lead Status" theme="cyan" badge="Status" onExpand={() => setExpandedChart({ title: "Lead Status", theme: "cyan", render: renderLeadDonut })}>
+                        {renderLeadDonut()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Monthly Leads" theme="blue" badge="Growth" onExpand={() => setExpandedChart({ title: "Monthly Leads", theme: "blue", render: renderLeadLine })}>
+                        {renderLeadLine()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Lead Sources" theme="rose" badge="Channels" onExpand={() => setExpandedChart({ title: "Lead Sources", theme: "rose", render: renderLeadSources })}>
+                        {renderLeadSources()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Pipeline Stages" theme="amber" badge="Stages" onExpand={() => setExpandedChart({ title: "Pipeline Stages", theme: "amber", render: renderLeadStages })}>
+                        {renderLeadStages()}
+                      </ReportChartCard>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Leads Table */}
@@ -1699,18 +1702,9 @@ export default function ReportsAnalytics() {
               )}
 
               {/* 4 EXCLUSIVE PRODUCT CHARTS (2x2 GRID) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-                {/* 1. Category Treemap Blocks Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiLayers className="text-pink-600" />
-                      Product Category Share
-                    </h3>
-                    <span className="text-xs font-bold text-pink-600 bg-pink-50 px-2.5 py-0.5 rounded-md">Treemap Blocks</span>
-                  </div>
-                  <div className="h-64 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {(() => {
+                  const renderProdTreemap = () => (
                     <ResponsiveContainer width="100%" height="100%">
                       <Treemap
                         data={realAnalytics.productCategoryTreemapChart}
@@ -1723,81 +1717,67 @@ export default function ReportsAnalytics() {
                         <Tooltip content={<CustomTooltip unit="Items" />} />
                       </Treemap>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 2. Price Tier Solid Pie Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiPieChart className="text-purple-600" />
-                      Product Price Tier Share
-                    </h3>
-                    <span className="text-xs font-bold text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-md">Solid Pie</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderPricePie = () => (
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={realAnalytics.productPricePieChart} cx="50%" cy="50%" outerRadius={85} paddingAngle={2} dataKey="value">
+                        <Pie data={realAnalytics.productPricePieChart} cx="50%" cy="50%" innerRadius={76} outerRadius={126} paddingAngle={3} dataKey="value">
                           {realAnalytics.productPricePieChart.map((entry) => (
                             <Cell key={entry.name} fill={entry.color} />
                           ))}
                         </Pie>
                         <Tooltip content={<CustomTooltip unit="Products" />} />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 3. Top Products Price Horizontal Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-emerald-600" />
-                      Top Product Unit Pricing
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md">Horizontal Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderTopProdPrices = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart layout="vertical" data={realAnalytics.topProductsHorizontalChart} margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                        <XAxis type="number" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis dataKey="name" type="category" tick={{ fill: "#64748b", fontSize: 10 }} width={85} />
+                      <BarChart layout="vertical" data={realAnalytics.topProductsHorizontalChart} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis dataKey="name" type="category" tick={{ fill: "#334155", fontSize: 11 }} width={130} />
                         <Tooltip content={<CustomTooltip unit="₹" />} />
-                        <Bar dataKey="price" fill="#10b981" radius={[0, 6, 6, 0]} barSize={20} />
+                        <Bar dataKey="price" name="Unit Price" fill="#10b981" radius={[0, 6, 6, 0]} maxBarSize={30} />
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 4. Product Category Column Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-blue-600" />
-                      Catalog Items per Category
-                    </h3>
-                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">Column Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderCatItems = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={realAnalytics.productCategoryColumnChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="name" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <BarChart data={realAnalytics.productCategoryColumnChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Items" />} />
-                        <Bar dataKey="count" name="Items Count" radius={[6, 6, 0, 0]} barSize={34}>
+                        <Bar dataKey="count" name="Items Count" radius={[6, 6, 0, 0]} maxBarSize={48}>
                           {realAnalytics.productCategoryColumnChart.map((entry, index) => (
                             <Cell key={`cell-${index}`} fill={entry.fill} />
                           ))}
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
+                  return (
+                    <>
+                      <ReportChartCard title="Product Categories" theme="cyan" badge="Share" onExpand={() => setExpandedChart({ title: "Product Categories", theme: "cyan", render: renderProdTreemap })}>
+                        {renderProdTreemap()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Price Ranges" theme="blue" badge="Tiers" onExpand={() => setExpandedChart({ title: "Price Ranges", theme: "blue", render: renderPricePie })}>
+                        {renderPricePie()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Top Product Prices" theme="rose" badge="Pricing" onExpand={() => setExpandedChart({ title: "Top Product Prices", theme: "rose", render: renderTopProdPrices })}>
+                        {renderTopProdPrices()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Items per Category" theme="amber" badge="Count" onExpand={() => setExpandedChart({ title: "Items per Category", theme: "amber", render: renderCatItems })}>
+                        {renderCatItems()}
+                      </ReportChartCard>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Products Table */}
@@ -1971,114 +1951,89 @@ export default function ReportsAnalytics() {
               </div>
 
               {/* 4 EXCLUSIVE CUSTOMER CHARTS (2x2 GRID) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-                {/* 1. Customer Growth Multi-Series Line Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiTrendingUp className="text-emerald-600" />
-                      Customer Growth Trajectory
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md">Multi-Series Line</span>
-                  </div>
-                  <div className="h-64 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {(() => {
+                  const renderCustGrowth = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={realAnalytics.monthlyCustomerMultiLineChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <LineChart data={realAnalytics.monthlyCustomerMultiLineChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="month" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                        <Legend />
-                        <Line type="monotone" dataKey="direct" name="Direct Client Accounts" stroke="#10b981" strokeWidth={3} dot={{ r: 5 }} />
-                        <Line type="monotone" dataKey="converted" name="Lead Conversions" stroke="#3b82f6" strokeWidth={3} dot={{ r: 5 }} />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
+                        <Line type="monotone" dataKey="direct" name="Direct Customers" stroke="#10b981" strokeWidth={3} dot={{ r: 5 }} />
+                        <Line type="monotone" dataKey="converted" name="Converted Leads" stroke="#3b82f6" strokeWidth={3} dot={{ r: 5 }} />
                       </LineChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 2. Customer Regional Distribution Pie Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiPieChart className="text-blue-600" />
-                      Customers by Location Segment
-                    </h3>
-                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">Pie Share</span>
-                  </div>
-                  <div className="h-64 w-full">
-                    {realAnalytics.customerRegionPieChart.length > 0 ? (
+                  const renderCustRegion = () =>
+                    realAnalytics.customerRegionPieChart.length > 0 ? (
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
-                          <Pie data={realAnalytics.customerRegionPieChart} cx="50%" cy="50%" outerRadius={85} paddingAngle={4} dataKey="value">
+                          <Pie data={realAnalytics.customerRegionPieChart} cx="50%" cy="50%" innerRadius={76} outerRadius={126} paddingAngle={4} dataKey="value">
                             {realAnalytics.customerRegionPieChart.map((entry) => (
                               <Cell key={entry.name} fill={entry.color} />
                             ))}
                           </Pie>
                           <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                          <Legend />
+                          <Legend wrapperStyle={{ fontSize: "12px" }} />
                         </PieChart>
                       </ResponsiveContainer>
                     ) : (
                       <div className="h-full flex items-center justify-center text-slate-400 text-xs font-semibold">
                         No location data available
                       </div>
-                    )}
-                  </div>
-                </div>
+                    );
 
-                {/* 3. Top Cities Customer Regional Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-indigo-600" />
-                      Top Customer Cities Volume
-                    </h3>
-                    <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md">Regional Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
-                    {realAnalytics.customerCityHorizontalChart.length > 0 ? (
+                  const renderCustCities = () =>
+                    realAnalytics.customerCityHorizontalChart.length > 0 ? (
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart layout="vertical" data={realAnalytics.customerCityHorizontalChart} margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                          <XAxis type="number" tick={{ fill: "#64748b", fontSize: 10 }} />
-                          <YAxis dataKey="name" type="category" tick={{ fill: "#64748b", fontSize: 10 }} width={80} />
+                        <BarChart layout="vertical" data={realAnalytics.customerCityHorizontalChart} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
+                          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                          <XAxis type="number" tick={{ fill: "#475569", fontSize: 11 }} />
+                          <YAxis dataKey="name" type="category" tick={{ fill: "#334155", fontSize: 11 }} width={130} />
                           <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                          <Bar dataKey="value" fill="#f59e0b" radius={[0, 6, 6, 0]} barSize={20} />
+                          <Bar dataKey="value" name="Customers" fill="#f59e0b" radius={[0, 6, 6, 0]} maxBarSize={30} />
                         </BarChart>
                       </ResponsiveContainer>
                     ) : (
                       <div className="h-full flex items-center justify-center text-slate-400 text-xs font-semibold">
                         No location data
                       </div>
-                    )}
-                  </div>
-                </div>
+                    );
 
-                {/* 4. Customer Account Type Donut Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiPieChart className="text-amber-600" />
-                      Customer Account Type Share
-                    </h3>
-                    <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-md">Donut Ring</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderCustTypes = () => (
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={realAnalytics.customerTypeDonutChart} cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={4} dataKey="value">
+                        <Pie data={realAnalytics.customerTypeDonutChart} cx="50%" cy="50%" innerRadius={76} outerRadius={126} paddingAngle={4} dataKey="value">
                           {realAnalytics.customerTypeDonutChart.map((entry) => (
                             <Cell key={entry.name} fill={entry.color} />
                           ))}
                         </Pie>
                         <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
+                  return (
+                    <>
+                      <ReportChartCard title="Customer Growth" theme="cyan" badge="Monthly" onExpand={() => setExpandedChart({ title: "Customer Growth", theme: "cyan", render: renderCustGrowth })}>
+                        {renderCustGrowth()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Customer Regions" theme="blue" badge="Share" onExpand={() => setExpandedChart({ title: "Customer Regions", theme: "blue", render: renderCustRegion })}>
+                        {renderCustRegion()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Top Cities" theme="rose" badge="Location" onExpand={() => setExpandedChart({ title: "Top Cities", theme: "rose", render: renderCustCities })}>
+                        {renderCustCities()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Account Types" theme="amber" badge="Split" onExpand={() => setExpandedChart({ title: "Account Types", theme: "amber", render: renderCustTypes })}>
+                        {renderCustTypes()}
+                      </ReportChartCard>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Customers Table */}
@@ -2240,98 +2195,75 @@ export default function ReportsAnalytics() {
               </div>
 
               {/* 4 EXCLUSIVE ROLE ACCESS CHARTS (2x2 GRID) */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-                {/* 1. Staff Role Active Status Stacked Column Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-purple-600" />
-                      Staff Active Status per Role
-                    </h3>
-                    <span className="text-xs font-bold text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-md">Stacked Column</span>
-                  </div>
-                  <div className="h-64 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {(() => {
+                  const renderStaffRole = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={realAnalytics.staffRoleStackedBarChart} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="role" tick={{ fill: "#64748b", fontSize: 11 }} />
-                        <YAxis tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <BarChart data={realAnalytics.staffRoleStackedBarChart} margin={{ top: 16, right: 20, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="role" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis tick={{ fill: "#475569", fontSize: 11 }} width={50} />
                         <Tooltip content={<CustomTooltip unit="Users" />} />
-                        <Legend />
-                        <Bar dataKey="active" name="Active Accounts" stackId="a" fill="#10b981" barSize={32} />
-                        <Bar dataKey="inactive" name="Inactive / Restricted" stackId="a" fill="#ef4444" radius={[6, 6, 0, 0]} barSize={32} />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
+                        <Bar dataKey="active" name="Active Users" stackId="a" fill="#10b981" maxBarSize={44} />
+                        <Bar dataKey="inactive" name="Inactive Users" stackId="a" fill="#ef4444" radius={[6, 6, 0, 0]} maxBarSize={44} />
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 2. Active Account Ratio Goal Radial Gauge Ring */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiTarget className="text-emerald-600" />
-                      Active Account Ratio Goal
-                    </h3>
-                    <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-md">Radial Ring</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderActiveRatio = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <RadialBarChart cx="50%" cy="50%" innerRadius="40%" outerRadius="90%" barSize={20} data={realAnalytics.accountSecurityRadialGaugeChart} startAngle={180} endAngle={0}>
+                      <RadialBarChart cx="50%" cy="58%" innerRadius="40%" outerRadius="95%" barSize={28} data={realAnalytics.accountSecurityRadialGaugeChart} startAngle={180} endAngle={0}>
                         <RadialBar minAngle={15} background clockWise dataKey="value" cornerRadius={10} />
-                        <Legend iconSize={10} layout="vertical" verticalAlign="middle" align="right" />
+                        <Legend iconSize={10} layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "12px" }} />
                         <Tooltip content={<CustomTooltip unit="%" />} />
                       </RadialBarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 3. Role Access Horizontal Bar Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiBarChart2 className="text-blue-600" />
-                      Access Rights Level Ranking
-                    </h3>
-                    <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-md">Horizontal Bar</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderRoleCount = () => (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart layout="vertical" data={realAnalytics.roleAccessHorizontalChart} margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                        <XAxis type="number" tick={{ fill: "#64748b", fontSize: 10 }} />
-                        <YAxis dataKey="name" type="category" tick={{ fill: "#64748b", fontSize: 10 }} width={80} />
+                      <BarChart layout="vertical" data={realAnalytics.roleAccessHorizontalChart} margin={{ top: 10, right: 24, left: 10, bottom: 10 }}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                        <XAxis type="number" tick={{ fill: "#475569", fontSize: 11 }} />
+                        <YAxis dataKey="name" type="category" tick={{ fill: "#334155", fontSize: 11 }} width={130} />
                         <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                        <Bar dataKey="count" fill="#8b5cf6" radius={[0, 6, 6, 0]} barSize={20} />
+                        <Bar dataKey="count" name="Users" fill="#8b5cf6" radius={[0, 6, 6, 0]} maxBarSize={30} />
                       </BarChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
-                {/* 4. Access Hierarchy Donut Chart */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-                    <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <FiPieChart className="text-pink-600" />
-                      Defined Role Permissions Share
-                    </h3>
-                    <span className="text-xs font-bold text-pink-600 bg-pink-50 px-2.5 py-0.5 rounded-md">Donut Ring</span>
-                  </div>
-                  <div className="h-64 w-full">
+                  const renderAccessShare = () => (
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
-                        <Pie data={realAnalytics.accessHierarchyDonutChart} cx="50%" cy="50%" innerRadius={55} outerRadius={85} paddingAngle={4} dataKey="value">
+                        <Pie data={realAnalytics.accessHierarchyDonutChart} cx="50%" cy="50%" innerRadius={76} outerRadius={126} paddingAngle={4} dataKey="value">
                           {realAnalytics.accessHierarchyDonutChart.map((entry) => (
                             <Cell key={entry.name} fill={entry.color} />
                           ))}
                         </Pie>
                         <Tooltip content={<CustomTooltip unit="Accounts" />} />
-                        <Legend />
+                        <Legend wrapperStyle={{ fontSize: "12px" }} />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
-                </div>
+                  );
 
+                  return (
+                    <>
+                      <ReportChartCard title="Staff by Role" theme="cyan" badge="Status" onExpand={() => setExpandedChart({ title: "Staff by Role", theme: "cyan", render: renderStaffRole })}>
+                        {renderStaffRole()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Active Account Ratio" theme="blue" badge="Gauge" onExpand={() => setExpandedChart({ title: "Active Account Ratio", theme: "blue", render: renderActiveRatio })}>
+                        {renderActiveRatio()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Users by Role" theme="rose" badge="Count" onExpand={() => setExpandedChart({ title: "Users by Role", theme: "rose", render: renderRoleCount })}>
+                        {renderRoleCount()}
+                      </ReportChartCard>
+                      <ReportChartCard title="Role Access Share" theme="amber" badge="Share" onExpand={() => setExpandedChart({ title: "Role Access Share", theme: "amber", render: renderAccessShare })}>
+                        {renderAccessShare()}
+                      </ReportChartCard>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Staff Accounts Table */}
@@ -2403,7 +2335,35 @@ export default function ReportsAnalytics() {
           )}
         </AnimatePresence>
 
+        </div>
       </div>
+
+      {/* ── Expand Chart Modal ── */}
+      {expandedChart && (
+        <div
+          className="fixed inset-0 z-[1200] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-8"
+          onClick={() => setExpandedChart(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={`${REPORT_HEADER_THEMES[expandedChart.theme] || REPORT_HEADER_THEMES.blue} px-5 py-3 flex items-center justify-between`}>
+              <h3 className="text-base font-bold text-white">{expandedChart.title}</h3>
+              <button
+                type="button"
+                onClick={() => setExpandedChart(null)}
+                className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white transition cursor-pointer"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 h-[520px] w-full">
+              {expandedChart.render()}
+            </div>
+          </div>
+        </div>
+      )}
     </Base>
   );
 }

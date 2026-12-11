@@ -9,6 +9,7 @@ import {
 import { Component, Suspense, lazy, useEffect, useState } from "react";
 
 import Login from "./components/Login";
+import { getStoredToken } from "./utils/auth";
 import { registerGlobalWebMcpTools } from "./utils/webmcp";
 
 const AuthenticatedLayout  = lazy(() => import("./components/AuthenticatedLayout"));
@@ -39,7 +40,8 @@ const CompletedWorkList    = lazy(() => import("./pages/CompletedWorkList"));
 const TechnicianDashboard  = lazy(() => import("./pages/TechnicianDashboard"));
 
 // ── Inventory ERP Module Pages ──
-const InventoryDashboard        = lazy(() => import("./pages/inventory/InventoryDashboard"));
+const InventoryDashboard            = lazy(() => import("./pages/inventory/InventoryDashboard"));
+const InventoryIntelligenceDashboard = lazy(() => import("./pages/inventory/InventoryIntelligenceDashboard"));
 const InventoryMasters          = lazy(() => import("./pages/inventory/InventoryMasters"));
 const InventoryProcurement      = lazy(() => import("./pages/inventory/InventoryProcurement"));
 const InventoryMaterialMovement = lazy(() => import("./pages/inventory/InventoryMaterialMovement"));
@@ -98,11 +100,11 @@ function ProtectedRoute({ isLoggedIn, children }) {
 function AppRoutes() {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(() => !!localStorage.getItem("access"));
+  const [isLoggedIn, setIsLoggedIn] = useState(() => !!getStoredToken());
 
   useEffect(() => {
     const handleAuthChange = () => {
-      setIsLoggedIn(!!localStorage.getItem("access"));
+      setIsLoggedIn(!!getStoredToken());
     };
 
     window.addEventListener("authChange", handleAuthChange);
@@ -173,6 +175,7 @@ function AppRoutes() {
         <Route path="/templates" element={<ProtectedRoute isLoggedIn={isLoggedIn}><TemplateManagement /></ProtectedRoute>} />
 
         {/* ── Inventory ERP Module Routes ── */}
+        <Route path="/inventory-intelligence" element={<ProtectedRoute isLoggedIn={isLoggedIn}><InventoryIntelligenceDashboard /></ProtectedRoute>} />
         <Route path="/inventory" element={<ProtectedRoute isLoggedIn={isLoggedIn}><InventoryDashboard /></ProtectedRoute>} />
         <Route path="/inventory/dashboard" element={<ProtectedRoute isLoggedIn={isLoggedIn}><InventoryDashboard /></ProtectedRoute>} />
 

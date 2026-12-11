@@ -8,19 +8,56 @@ from rest_framework.response import Response
 from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from api.cache_utils import safe_cache_get, safe_cache_set, safe_cache_delete
 from .models import AMCContract, AMCStatus, AMCCycle
 from .serializers import AMCContractSerializer
 
 
 class AMCContractViewSet(viewsets.ModelViewSet):
-    queryset = AMCContract.objects.all().order_by('-updated_at', '-created_at')
+    queryset = (
+        AMCContract.objects
+        .select_related(
+            'customer',
+            'support_coordinator',
+            'support_coordinator__role',
+            'assigned_technician',
+            'linked_service',
+            'linked_service__customer',
+            'linked_service__assigned_technician',
+            'created_by',
+            'created_by__role',
+        )
+        .prefetch_related(
+            'customer__leads',
+            'cycles',
+            'cycles__created_by',
+            'service_requests',
+            'service_requests__assigned_technician',
+        )
+        .order_by('-updated_at', '-created_at')
+    )
     serializer_class = AMCContractSerializer
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, OrderingFilter]
     filterset_fields = ['customer', 'support_coordinator', 'status', 'amc_type', 'payment_frequency']
-    search_fields = ['contract_id', 'customer__company_name', 'customer__name', 'product', 'project_name']
+    search_fields = ['contract_id', 'customer__name', 'customer__contact_number', 'customer__poc_name', 'product', 'project_name']
     ordering_fields = ['created_at', 'start_date', 'end_date', 'annual_value', 'status']
+
+    def _invalidate_amc_cache(self):
+        safe_cache_delete("amc_dashboard_stats", "amc_calendar_events")
+
+    def perform_create(self, serializer):
+        serializer.save()
+        self._invalidate_amc_cache()
+
+    def perform_update(self, serializer):
+        serializer.save()
+        self._invalidate_amc_cache()
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        self._invalidate_amc_cache()
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -478,6 +515,10 @@ class AMCDashboardView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        cached = safe_cache_get("amc_dashboard_stats")
+        if cached is not None:
+            return Response(cached)
+
         today = timezone.now().date()
         next_15_days = today + timedelta(days=15)
         week_from_now = today + timedelta(days=7)
@@ -539,6 +580,7 @@ class AMCDashboardView(APIView):
         }
 
         serializer = AMCDashboardStatsSerializer(stats)
+        safe_cache_set("amc_dashboard_stats", serializer.data, timeout=60)
         return Response(serializer.data)
 
 
@@ -548,6 +590,10 @@ class AMCCalendarEventsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        cached_events = safe_cache_get("amc_calendar_events")
+        if cached_events is not None:
+            return Response(cached_events)
+
         def get_cust_name(cust):
             if not cust:
                 return "Customer"
@@ -673,4 +719,5 @@ class AMCCalendarEventsView(APIView):
         except Exception as e:
             print("Error generating AMC calendar events:", e)
 
+        safe_cache_set("amc_calendar_events", events, timeout=60)
         return Response(events)

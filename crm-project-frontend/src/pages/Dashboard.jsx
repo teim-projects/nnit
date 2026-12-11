@@ -240,10 +240,10 @@ export default function Dashboard() {
 
       // Fallback API calculation
       const [ld, cu, qu, pr] = await Promise.all([
-        safe(`${BASE_API}/lead/lead/?page_size=10000`),
-        safe(`${BASE_API}/lead/customer/?page_size=10000`),
-        safe(`${BASE_API}/api/quotation/quotation/?page_size=10000`),
-        safe(`${BASE_API}/parking/products/?page_size=1000`)
+        safe(`${BASE_API}/lead/lead/?limit=100`),
+        safe(`${BASE_API}/lead/customer/?limit=100`),
+        safe(`${BASE_API}/api/quotation/quotation/?limit=100`),
+        safe(`${BASE_API}/parking/products/?limit=100`)
       ]);
       const getCount = (d, arr) => (d?.count != null ? d.count : arr.length);
       const arr = (d) => (d ? (Array.isArray(d) ? d : d?.results || []) : []);

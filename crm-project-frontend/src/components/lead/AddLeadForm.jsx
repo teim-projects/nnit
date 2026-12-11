@@ -6,7 +6,6 @@ import Swal from "sweetalert2";
 import { fetchCustomerByQuery } from "../customers/customerLookup";
 import { useUserRole } from '../../hooks/useAuth';
 import AddCustomerForm from "../customers/AddCustomerForm";
-import { State, City } from "country-state-city";
 import CreatableSelect from "react-select/creatable";
 import GooglePlacesInput from "../common/GooglePlacesInput";
 import LeadQualifyingPanel from "./LeadQualifyingPanel";
@@ -20,7 +19,25 @@ export default function AddLeadForm({
   lead = null,
 }) {
   const contactRef = useRef("");
-  const states = useMemo(() => State.getStatesOfCountry("IN"), []);
+  const [geoLib, setGeoLib] = useState(null);
+  useEffect(() => {
+    if (!open || geoLib) return;
+    let cancelled = false;
+    import("country-state-city")
+      .then((mod) => {
+        if (!cancelled) setGeoLib(mod);
+      })
+      .catch((err) => {
+        console.error("Failed to load country-state-city:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, geoLib]);
+  const states = useMemo(
+    () => (geoLib ? geoLib.State.getStatesOfCountry("IN") : []),
+    [geoLib]
+  );
   const API_URL = `${baseApi.replace(/\/$/, "")}/lead/lead/`;
   const { userRole, isLoading: loadingRole } = useUserRole(baseApi);
   const [step, setStep] = useState(1);
@@ -63,10 +80,10 @@ export default function AddLeadForm({
   const [cadFile, setCadFile] = useState(null);
 
   const cities = useMemo(() => {
-    if (!formData.state) return [];
+    if (!geoLib || !formData.state) return [];
     const selectedState = states.find(state => state.name === formData.state);
-    return selectedState ? City.getCitiesOfState("IN", selectedState.isoCode) : [];
-  }, [formData.state, states]);
+    return selectedState ? geoLib.City.getCitiesOfState("IN", selectedState.isoCode) : [];
+  }, [geoLib, formData.state, states]);
 
   const [customerId, setCustomerId] = useState(null);
   const [assignOptions, setAssignOptions] = useState([]);
@@ -1138,6 +1155,9 @@ export default function AddLeadForm({
                     className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition"
                   >
                     <option value="">Select State</option>
+                    {formData.state && !states.some((s) => s.name === formData.state) && (
+                      <option value={formData.state}>{formData.state}</option>
+                    )}
                     {states.map((state) => (
                       <option key={state.isoCode} value={state.name}>
                         {state.name}
@@ -1163,6 +1183,9 @@ export default function AddLeadForm({
                     <option value="">
                       {!formData.state ? "Select State First" : "Select City"}
                     </option>
+                    {formData.city && !cities.some((c) => c.name === formData.city) && (
+                      <option value={formData.city}>{formData.city}</option>
+                    )}
                     {cities.map((city) => (
                       <option key={city.name} value={city.name}>
                         {city.name}

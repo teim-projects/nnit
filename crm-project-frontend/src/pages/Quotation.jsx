@@ -1,8 +1,9 @@
-import { useState, useCallback, useMemo } from "react";
+import { Suspense, lazy, useState, useCallback, useMemo } from "react";
 import Base from "../components/Base";
 import QuotationList from "../components/quotations/QuotationList";
-import AddQuotation from "../components/quotations/AddQuotation";
 import { useModulePermissions } from "../hooks/useAuth";
+
+const AddQuotation = lazy(() => import("../components/quotations/AddQuotation"));
 
 export default function Quotation() {
   const { canView, canCreate, canEdit, canDelete, isLoading: loadingUser } = useModulePermissions("quotations");
@@ -88,10 +89,12 @@ export default function Quotation() {
 
       {/* ADD / EDIT MODAL */}
       {mode === "add" && (
-        <AddQuotation
-          id={editId}
-          onBack={goBack}
-        />
+        <Suspense fallback={null}>
+          <AddQuotation
+            id={editId}
+            onBack={goBack}
+          />
+        </Suspense>
       )}
     </Base>
   );

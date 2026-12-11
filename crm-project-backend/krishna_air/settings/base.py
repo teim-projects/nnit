@@ -84,6 +84,7 @@ SITE_ID = 1
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     "corsheaders.middleware.CorsMiddleware",
     'django.middleware.common.CommonMiddleware',
@@ -182,6 +183,7 @@ AUTHENTICATION_BACKENDS = [
 def get_database_config():
     import socket
     use_sqlite = os.getenv("USE_SQLITE", "false").lower() == "true"
+    conn_max_age = int(os.getenv("CONN_MAX_AGE", os.getenv("DB_CONN_MAX_AGE", "60")))
     if not use_sqlite:
         host = os.getenv("DB_HOST", "localhost")
         port = int(os.getenv("DB_PORT", 3306))
@@ -197,6 +199,8 @@ def get_database_config():
                 "PASSWORD": os.getenv("DB_PASSWORD", ""),
                 "HOST": host,
                 "PORT": str(port),
+                "CONN_MAX_AGE": conn_max_age,
+                "CONN_HEALTH_CHECKS": True,
             }
         except Exception:
             s.close()
@@ -205,6 +209,7 @@ def get_database_config():
     return {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "CONN_MAX_AGE": int(os.getenv("SQLITE_CONN_MAX_AGE", "0")),
     }
 
 DATABASES = {
@@ -212,26 +217,44 @@ DATABASES = {
 }
 
 
-# Redis cache settings with Local Memory fallback if Redis server is down
+# Redis cache settings with isolated prefix/DB and Local Memory fallback if Redis server is down
 def get_cache_config():
     import socket
+    from urllib.parse import urlparse
+
+    redis_db = os.getenv("REDIS_DB", "1")
+    redis_url = os.getenv("REDIS_URL", f"redis://127.0.0.1:6379/{redis_db}")
+    key_prefix = os.getenv("CACHE_KEY_PREFIX", "nnit_crm")
+    default_timeout = int(os.getenv("CACHE_DEFAULT_TIMEOUT", "300"))
+
+    parsed = urlparse(redis_url)
+    redis_host = parsed.hostname or "127.0.0.1"
+    redis_port = parsed.port or 6379
+
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(0.5)
     try:
-        s.connect(("127.0.0.1", 6379))
+        s.connect((redis_host, redis_port))
         s.close()
         return {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": os.getenv("REDIS_URL", "redis://127.0.0.1:6379/1"),
+            "LOCATION": redis_url,
+            "KEY_PREFIX": key_prefix,
+            "TIMEOUT": default_timeout,
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
-            }
+                "IGNORE_EXCEPTIONS": True,
+                "SOCKET_CONNECT_TIMEOUT": 1,
+                "SOCKET_TIMEOUT": 1,
+            },
         }
     except Exception:
         s.close()
         return {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "LOCATION": "nnit-locmem-cache",
+            "LOCATION": f"{key_prefix}-locmem-cache",
+            "KEY_PREFIX": key_prefix,
+            "TIMEOUT": default_timeout,
         }
 
 CACHES = {

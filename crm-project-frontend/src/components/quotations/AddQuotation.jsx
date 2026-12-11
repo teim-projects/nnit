@@ -84,12 +84,10 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
     const load = async () => {
       setRefLoading(true);
       try {
-        const [custRes, prodRes, staffRes] = await Promise.all([
-          api.get("lead/customer/?page_size=500&is_lead_only=false"),
-          api.get("parking/products/?is_active=true&page_size=500"),
-          api.get("auth/staff/?page_size=200").catch(() => null),
+        const [prodRes, staffRes] = await Promise.all([
+          api.get("parking/products/?is_active=true&limit=100"),
+          api.get("auth/staff/?limit=100").catch(() => null),
         ]);
-        setCustomers(Array.isArray(custRes.data) ? custRes.data : custRes.data?.results || []);
         setProducts(Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.results || []);
         const sData = staffRes ? (Array.isArray(staffRes.data) ? staffRes.data : staffRes.data?.results || []) : [];
         const salesOnly = sData.filter((u) => {

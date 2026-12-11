@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { logoutUser } from "../utils/auth";
+import React, { useCallback, useEffect, useState } from "react";
+import { getStoredToken, logoutUser } from "../utils/auth";
 import { useNavigate } from "react-router-dom";
 import { 
   FiUser, FiMail, FiPhone, FiCheck, FiLogOut, 
@@ -23,16 +23,17 @@ const ProfileSection = () => {
 
   const roleName = (localStorage.getItem("user_role") || "Administrator").toUpperCase();
 
-  const fetchUserData = async () => {
-    const token = localStorage.getItem("access");
+  const fetchUserData = useCallback(async () => {
+    const token = getStoredToken();
+    const cleanBase = (BASE_API || "").replace(/\/$/, "");
 
     if (!token) {
-      navigate("/login", { replace: true });
+      logoutUser(true);
       return;
     }
 
     try {
-      const res = await fetch(`${BASE_API}/auth/dj-rest-auth/user/`, {
+      const res = await fetch(`${cleanBase}/auth/dj-rest-auth/user/`, {
         method: "GET",
         headers: {
           "Content-Type": "application/json",
@@ -48,17 +49,19 @@ const ProfileSection = () => {
           mobile_no: data.mobile_no || "",
           user_role: data.user_role || roleName,
         });
-      } else {
+      } else if (res.status === 401) {
         console.warn("Token invalid or expired.");
-        navigate("/login", { replace: true });
+        logoutUser(true);
+      } else {
+        setMessage({ type: "error", text: "Unable to load profile details." });
       }
     } catch (error) {
       console.error("Error fetching user:", error);
-      navigate("/login", { replace: true });
+      setMessage({ type: "error", text: "Network error while loading profile." });
     } finally {
       setLoading(false);
     }
-  };
+  }, [BASE_API, roleName]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -106,7 +109,7 @@ const ProfileSection = () => {
 
   useEffect(() => {
     fetchUserData();
-  }, []);
+  }, [fetchUserData]);
 
   if (loading) {
     return (
@@ -118,16 +121,6 @@ const ProfileSection = () => {
       </div>
     );
   }
-
-  const getInitials = (name, email) => {
-    if (name && name.trim()) {
-      const parts = name.trim().split(" ");
-      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-      return parts[0].substring(0, 2).toUpperCase();
-    }
-    if (email) return email.substring(0, 2).toUpperCase();
-    return "AD";
-  };
 
   return (
     <div className="min-h-screen bg-slate-50/70 p-4 sm:p-6 lg:p-8 animate-fade-in space-y-6">

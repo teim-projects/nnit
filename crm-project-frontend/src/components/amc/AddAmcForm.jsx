@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import ReusableForm from "../Form";
+import SearchableSelect from "../common/SearchableSelect";
 
 const AMC_TYPE_OPTIONS = [
   { value: "comprehensive", label: "Comprehensive AMC" },
@@ -65,14 +66,14 @@ export default function AddAmcForm({
     if (!open) return;
 
     const fetchDropdownData = async () => {
-      // 1. Fetch Customers via lookup endpoint
+      // 1. Fetch initial Customers via lookup endpoint (capped at 50; live search handles the rest)
       try {
-        const custRes = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/`, { headers });
+        const custRes = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/?limit=50`, { headers });
         if (custRes.ok) {
           const data = await custRes.json();
           setCustomers(Array.isArray(data) ? data : data.results || []);
         } else {
-          const fallbackRes = await fetch(`${baseApi}/lead/customers/?all=true`, { headers });
+          const fallbackRes = await fetch(`${baseApi}/lead/customer/?is_lead_only=false&limit=50`, { headers });
           if (fallbackRes.ok) {
             const data = await fallbackRes.json();
             setCustomers(Array.isArray(data) ? data : data.results || []);
@@ -352,15 +353,60 @@ export default function AddAmcForm({
     }
   };
 
+  const loadCustomerOptions = useCallback(async (searchText, { signal } = {}) => {
+    const qs = new URLSearchParams({ limit: "50" });
+    if (searchText) qs.set("search", searchText);
+    const res = await fetch(`${baseApi}/api/services/service-requests/customers-lookup/?${qs.toString()}`, {
+      headers,
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.results || [];
+    setCustomers((prev) => {
+      const map = new Map(prev.map((c) => [String(c.id), c]));
+      list.forEach((c) => map.set(String(c.id), c));
+      return Array.from(map.values());
+    });
+    return list.map((c) => ({
+      value: String(c.id),
+      label: `${c.company_name || c.name} ${c.phone ? `(${c.phone})` : c.contact_number ? `(${c.contact_number})` : ""}`.trim(),
+      raw: c,
+    }));
+  }, [baseApi, token]);
+
   const fields = [
     {
       name: "customer",
       label: "Customer",
-      type: "searchable_select",
+      type: "component",
       required: true,
-      placeholder: "Search and select customer...",
-      options: customerOptions,
       gridCols: 1,
+      component: ({ value, onChange }) => (
+        <SearchableSelect
+          required
+          value={value ? String(value) : ""}
+          selectedLabel={
+            (() => {
+              const matched = customers.find((c) => String(c.id) === String(value));
+              if (matched) return `${matched.company_name || matched.name} ${matched.phone ? `(${matched.phone})` : matched.contact_number ? `(${matched.contact_number})` : ""}`.trim();
+              if (amc?.customer_details && String(amc.customer) === String(value)) {
+                return amc.customer_details.company_name || amc.customer_details.name || `Customer #${value}`;
+              }
+              return value ? `Customer #${value}` : "";
+            })()
+          }
+          loadOptions={loadCustomerOptions}
+          loadOnMount={false}
+          placeholder="Search customer by name or phone..."
+          onChange={(val, opt) => {
+            if (opt?.raw) {
+              setCustomers((prev) => (prev.some((c) => String(c.id) === String(opt.raw.id)) ? prev : [opt.raw, ...prev]));
+            }
+            onChange(val);
+          }}
+        />
+      ),
     },
     {
       name: "linked_service",
