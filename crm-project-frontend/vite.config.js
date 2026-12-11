@@ -43,6 +43,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('commonjsHelpers')) {
+            return 'react-vendor'
+          }
           if (!id.includes('node_modules')) return
 
           if (
@@ -52,6 +55,8 @@ export default defineConfig({
             id.includes('\\react-dom\\') ||
             id.includes('/react-router') ||
             id.includes('\\react-router') ||
+            id.includes('/react-is/') ||
+            id.includes('\\react-is\\') ||
             id.includes('/scheduler/') ||
             id.includes('\\scheduler\\')
           ) {
