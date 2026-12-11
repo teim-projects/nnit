@@ -18,6 +18,9 @@ class TechnicianSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'technician_id', 'created_at', 'updated_at')
 
     def get_active_services_count(self, obj):
+        annotated = getattr(obj, 'active_services_count_val', None)
+        if annotated is not None:
+            return annotated
         return obj.assigned_services.filter(
             status__in=[ServiceStatus.ASSIGNED, ServiceStatus.IN_PROGRESS]
         ).count()

@@ -15,11 +15,11 @@ from .serializers import (
     LeadFAQSerializer,
     DesignRequestLeadSerializer,
 )
-from django.db.models import Q, Case, When, Value, IntegerField
+from django.db.models import Q, Case, When, Value, IntegerField, Count
 from django.utils import timezone
 from .filters import LeadFilter
 from rest_framework.decorators import action
-from django.core.cache import cache
+from api.cache_utils import safe_cache_get, safe_cache_set, safe_cache_delete, safe_cache_delete_pattern
 
 
 class CustomerViewsets(viewsets.ModelViewSet):
@@ -36,13 +36,38 @@ class CustomerViewsets(viewsets.ModelViewSet):
     ordering_fields = ['name', 'city', 'created_at']
     ordering = ['-created_at']
 
+    def _annotated_customers(self, queryset):
+        return queryset.annotate(
+            total_leads_count=Count('leads', distinct=True),
+            active_leads_count=Count(
+                'leads',
+                filter=~Q(leads__status__in=['closed', 'close_win', 'close_loss']),
+                distinct=True,
+            ),
+        )
+
     def get_queryset(self):
         """
         Only return real converted customers (is_lead_only=False), identical to Customers page.
         """
         if self.action in ('retrieve', 'update', 'partial_update', 'destroy', 'customer_leads', 'followup_history'):
-            return Customer.objects.all().order_by('-id')
-        return Customer.objects.filter(is_lead_only=False).order_by('-id')
+            return self._annotated_customers(Customer.objects.all()).order_by('-id')
+        return self._annotated_customers(Customer.objects.filter(is_lead_only=False)).order_by('-id')
+
+    def perform_create(self, serializer):
+        serializer.save()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("customers_lookup:default", "customers_lookup:default_50")
+
+    def perform_update(self, serializer):
+        serializer.save()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("customers_lookup:default", "customers_lookup:default_50")
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("customers_lookup:default", "customers_lookup:default_50")
 
     @action(detail=False, methods=['get'], url_path='lookup')
     def lookup(self, request):
@@ -50,15 +75,19 @@ class CustomerViewsets(viewsets.ModelViewSet):
         Search ALL customers including lead-only ones for dropdown lookups.
         """
         search = request.query_params.get('search', '').strip()
-        from django.db.models import Q
-        if not search:
-            qs = Customer.objects.all().order_by('-id')[:100]
-        else:
-            qs = Customer.objects.filter(
+        try:
+            limit = max(1, min(int(request.query_params.get('limit', 50)), 100))
+        except (TypeError, ValueError):
+            limit = 50
+
+        qs = self._annotated_customers(Customer.objects.all())
+        if search:
+            qs = qs.filter(
                 Q(contact_number__icontains=search) |
                 Q(name__icontains=search) |
                 Q(email__icontains=search)
-            ).order_by('-id')[:100]
+            )
+        qs = qs.order_by('-id')[:limit]
 
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)
@@ -198,6 +227,11 @@ class CustomerViewsets(viewsets.ModelViewSet):
             "errors": errors
         }, status=status.HTTP_200_OK)
 
+    def perform_destroy(self, instance):
+        instance.delete()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("dashboard_stats:all")
+
 
 
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -245,6 +279,8 @@ class LeadViewSet(viewsets.ModelViewSet):
             data["assign_to"] = user
 
         serializer.save(**data)
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("dashboard_stats:all")
 
     def perform_update(self, serializer):
         """
@@ -256,6 +292,8 @@ class LeadViewSet(viewsets.ModelViewSet):
         from rest_framework.exceptions import ValidationError as DRFValidationError
         try:
             serializer.save()
+            safe_cache_delete_pattern("*dashboard_stats*")
+            safe_cache_delete("dashboard_stats:all")
         except DjangoValidationError as exc:
             raise DRFValidationError(detail=exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
 
@@ -267,6 +305,8 @@ class LeadViewSet(viewsets.ModelViewSet):
         """Delete lead and return 204."""
         instance = self.get_object()
         self.perform_destroy(instance)
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("dashboard_stats:all")
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['patch', 'post'], url_path='upload-cad')
@@ -452,54 +492,76 @@ class LeadViewSet(viewsets.ModelViewSet):
     def dashboard_stats(self, request):
         from quotation.models import Quotation
         from parking_products.models import ParkingProduct
-        from django.db.models import Count
+        from datetime import datetime, time as dt_time
         import calendar
 
         user = request.user
         role_name = getattr(getattr(user, 'role', None), 'name', '').lower()
+        cache_key = f"dashboard_stats:sales_{user.id}" if role_name == "sales" else "dashboard_stats:all"
+        cached_payload = safe_cache_get(cache_key)
+        if cached_payload is not None:
+            return Response(cached_payload)
 
         leads_qs = lead_management.objects.all()
         if role_name == "sales":
             leads_qs = leads_qs.filter(assign_to=user)
 
         today = timezone.localdate()
-        total_leads = leads_qs.count()
+        closed_statuses = ['close_win', 'closed_win', 'closed', 'close_loss', 'closed_loss']
+
+        lead_agg = leads_qs.aggregate(
+            total_leads=Count('id'),
+            open_leads=Count('id', filter=Q(status='open')),
+            win_leads=Count('id', filter=Q(status__in=['close_win', 'closed_win', 'closed'])),
+            loss_leads=Count('id', filter=Q(status__in=['close_loss', 'closed_loss'])),
+            in_process_leads=Count('id', filter=Q(status='in_process')),
+            today_followups=Count('id', filter=Q(followup_date=today) & ~Q(status__in=closed_statuses)),
+            overdue_followups=Count('id', filter=Q(followup_date__lt=today) & ~Q(status__in=closed_statuses)),
+        )
+
         total_customers = Customer.objects.filter(is_lead_only=False).count()
         total_quotations = Quotation.objects.count()
-        
         try:
             total_products = ParkingProduct.objects.count()
         except Exception:
             total_products = 0
 
-        open_leads = leads_qs.filter(status='open').count()
-        win_leads = leads_qs.filter(status__in=['close_win', 'closed_win', 'closed']).count()
-        loss_leads = leads_qs.filter(status__in=['close_loss', 'closed_loss']).count()
-        in_process_leads = leads_qs.filter(status='in_process').count()
-
-        today_followups = leads_qs.filter(followup_date=today).exclude(status__in=['close_win', 'closed_win', 'closed', 'close_loss', 'closed_loss']).count()
-        overdue_followups = leads_qs.filter(followup_date__lt=today).exclude(status__in=['close_win', 'closed_win', 'closed', 'close_loss', 'closed_loss']).count()
-
-        # Monthly breakdown for last 6 months
-        monthly = []
+        # Build last 6 (year, month) buckets and query timestamps once per table
+        month_buckets = []
         for i in range(5, -1, -1):
-            # calculate target month & year
             month_calc = today.month - i
             target_year = today.year
             if month_calc <= 0:
                 month_calc += 12
                 target_year -= 1
-            
-            l_count = leads_qs.filter(created_at__year=target_year, created_at__month=month_calc).count()
-            c_count = Customer.objects.filter(is_lead_only=False, created_at__year=target_year, created_at__month=month_calc).count()
-            q_count = Quotation.objects.filter(created_at__year=target_year, created_at__month=month_calc).count()
-            
-            monthly.append({
-                "month": calendar.month_abbr[month_calc],
-                "leads": l_count,
-                "customers": c_count,
-                "quotations": q_count
-            })
+            month_buckets.append((target_year, month_calc))
+
+        start_year, start_month = month_buckets[0]
+        start_dt = timezone.make_aware(datetime.combine(today.replace(year=start_year, month=start_month, day=1), dt_time.min))
+
+        def count_by_month(dt_iter):
+            counts = {}
+            for dt_val in dt_iter:
+                if dt_val is None:
+                    continue
+                local_dt = timezone.localtime(dt_val) if timezone.is_aware(dt_val) else dt_val
+                key = (local_dt.year, local_dt.month)
+                counts[key] = counts.get(key, 0) + 1
+            return counts
+
+        lead_months = count_by_month(leads_qs.filter(created_at__gte=start_dt).values_list('created_at', flat=True))
+        cust_months = count_by_month(Customer.objects.filter(is_lead_only=False, created_at__gte=start_dt).values_list('created_at', flat=True))
+        quot_months = count_by_month(Quotation.objects.filter(created_at__gte=start_dt).values_list('created_at', flat=True))
+
+        monthly = [
+            {
+                "month": calendar.month_abbr[m],
+                "leads": lead_months.get((y, m), 0),
+                "customers": cust_months.get((y, m), 0),
+                "quotations": quot_months.get((y, m), 0),
+            }
+            for (y, m) in month_buckets
+        ]
 
         # Lead source breakdown
         sources_qs = leads_qs.values('lead_source').annotate(count=Count('id')).order_by('-count')[:6]
@@ -519,26 +581,28 @@ class LeadViewSet(viewsets.ModelViewSet):
         ]
 
         # Avg response days
-        rt = leads_qs.filter(followup_date__isnull=False, created_at__isnull=False).values('followup_date', 'created_at')
-        days_list = [max(0, (item['followup_date'] - item['created_at'].date()).days) for item in rt]
+        rt = leads_qs.filter(followup_date__isnull=False, created_at__isnull=False).values_list('followup_date', 'created_at')
+        days_list = [max(0, (fu_date - (timezone.localtime(created_dt).date() if timezone.is_aware(created_dt) else created_dt.date())).days) for fu_date, created_dt in rt]
         avg_response_days = round(sum(days_list) / len(days_list)) if days_list else 0
 
-        return Response({
-            "totalLeads": total_leads,
+        payload = {
+            "totalLeads": lead_agg["total_leads"],
             "totalCustomers": total_customers,
             "totalQuotations": total_quotations,
             "totalProducts": total_products,
-            "openLeads": open_leads,
-            "closedLeads": win_leads,
-            "inProcessLeads": in_process_leads,
-            "lossLeads": loss_leads,
-            "todayFollowups": today_followups,
-            "overdueFollowups": overdue_followups,
+            "openLeads": lead_agg["open_leads"],
+            "closedLeads": lead_agg["win_leads"],
+            "inProcessLeads": lead_agg["in_process_leads"],
+            "lossLeads": lead_agg["loss_leads"],
+            "todayFollowups": lead_agg["today_followups"],
+            "overdueFollowups": lead_agg["overdue_followups"],
             "avgResponseDays": avg_response_days,
             "monthly": monthly,
             "srcData": src_data,
             "recent": recent_leads
-        })
+        }
+        safe_cache_set(cache_key, payload, timeout=60)
+        return Response(payload)
 
     @action(detail=True, methods=['post'], url_path='convert-to-customer')
     def convert_to_customer(self, request, pk=None):
@@ -574,6 +638,8 @@ class LeadViewSet(viewsets.ModelViewSet):
             status='close_win',
         )
         lead.refresh_from_db()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("dashboard_stats:all", "customers_lookup:default", "customers_lookup:default_50")
 
         return Response(
             {
@@ -788,6 +854,11 @@ class LeadViewSet(viewsets.ModelViewSet):
             "error_count": len(errors),
             "errors": errors
         }, status=status.HTTP_200_OK)
+
+    def perform_destroy(self, instance):
+        instance.delete()
+        safe_cache_delete_pattern("*dashboard_stats*")
+        safe_cache_delete("dashboard_stats:all")
 
 
 

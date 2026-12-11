@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import Base from "../components/Base";
 import TableView from "../components/TableView";
-import LeadDetails from "../components/lead/LeadDetails";
-import AddLeadFollowUpFormNew from "../components/lead/AddLeadFollowUpForm";
-import AddLeadForm from "../components/lead/AddLeadForm";
 import { IoLogoWhatsapp } from "react-icons/io5";
 import { MdEmail, MdDelete, MdRemoveRedEye, MdAdd, MdEdit, MdFileUpload } from "react-icons/md";
 import Swal from "sweetalert2";
 import { useModulePermissions } from '../hooks/useAuth';
-import AddQuotation from "../components/quotations/AddQuotation";
-import BulkImportModal from "../components/BulkImportModal";
-import SendEmailModal from "../components/SendEmailModal";
+
+const LeadDetails = lazy(() => import("../components/lead/LeadDetails"));
+const AddLeadFollowUpFormNew = lazy(() => import("../components/lead/AddLeadFollowUpForm"));
+const AddLeadForm = lazy(() => import("../components/lead/AddLeadForm"));
+const AddQuotation = lazy(() => import("../components/quotations/AddQuotation"));
+const BulkImportModal = lazy(() => import("../components/BulkImportModal"));
+const SendEmailModal = lazy(() => import("../components/SendEmailModal"));
 
 
 export default function Lead() {
@@ -367,13 +368,8 @@ export default function Lead() {
 
   useEffect(() => { fetchData(currentPage); }, [fetchData, currentPage]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-    fetchData(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedFilters]);
-
   const handleFilterChange = useCallback((filters) => {
+    setCurrentPage(1);
     setAppliedFilters(prev => ({ ...prev, ...filters }));
   }, []);
 
@@ -680,25 +676,27 @@ export default function Lead() {
     >
       {/* ── Lead Detail full-page view ── */}
       {showLeadDetails && leadDetailsId && (
-        <LeadDetails
-          open={true}
-          onClose={() => { setShowLeadDetails(false); setLeadDetailsId(null); }}
-          leadId={leadDetailsId}
-          baseApi={BASE_API}
-          token={token}
-          inline={true}
-          onCreateQuotation={(lead) => {
-            setShowLeadDetails(false);
-            setLeadDetailsId(null);
-            setQuotationLeadData({
-              customer_id: lead.customer,
-              customer_name: lead.customer_name,
-              project_name: lead.project_name,
-              project_address: lead.project_address,
-            });
-            setShowQuotationForm(true);
-          }}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-slate-500">Loading lead details…</div>}>
+          <LeadDetails
+            open={true}
+            onClose={() => { setShowLeadDetails(false); setLeadDetailsId(null); }}
+            leadId={leadDetailsId}
+            baseApi={BASE_API}
+            token={token}
+            inline={true}
+            onCreateQuotation={(lead) => {
+              setShowLeadDetails(false);
+              setLeadDetailsId(null);
+              setQuotationLeadData({
+                customer_id: lead.customer,
+                customer_name: lead.customer_name,
+                project_name: lead.project_name,
+                project_address: lead.project_address,
+              });
+              setShowQuotationForm(true);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ── Lead List ── */}
@@ -750,68 +748,86 @@ export default function Lead() {
       </div>
       )} {/* end !showLeadDetails */}
 
-      <AddLeadForm
-        open={showLeadForm}
-        onClose={() => setShowLeadForm(false)}
-        baseApi={BASE_API}
-        token={token}
-        lead={editingLead}
-        onSuccess={() => {
-          fetchData(currentPage);
-          setShowLeadForm(false);
-          setEditingLead(null);
-        }}
-      />
-
-      <AddLeadFollowUpFormNew
-        open={showLeadFollowUp}
-        onClose={() => setShowLeadFollowUp(false)}
-        baseApi={BASE_API}
-        token={token}
-        leadId={followUpLeadId}
-        onSuccess={() => {
-          fetchData(currentPage);
-          setShowLeadFollowUp(false);
-          setFollowUpLeadId(null);
-        }}
-      />
-
-      {showQuotationForm && (
-        <AddQuotation
-          leadData={quotationLeadData}
-          onBack={() => {
-            setShowQuotationForm(false);
-            setQuotationLeadData(null);
-            fetchData(currentPage);
-          }}
-        />
+      {showLeadForm && (
+        <Suspense fallback={null}>
+          <AddLeadForm
+            open={showLeadForm}
+            onClose={() => setShowLeadForm(false)}
+            baseApi={BASE_API}
+            token={token}
+            lead={editingLead}
+            onSuccess={() => {
+              fetchData(currentPage);
+              setShowLeadForm(false);
+              setEditingLead(null);
+            }}
+          />
+        </Suspense>
       )}
 
-      <BulkImportModal
-        open={showBulkImportModal}
-        onClose={() => setShowBulkImportModal(false)}
-        onSuccess={() => fetchData(currentPage)}
-        title="Import Leads (CSV)"
-        sampleCsvUrl={`${BASE_API}/lead/lead/sample-csv/`}
-        importEndpoint={`${BASE_API}/lead/lead/import-bulk/`}
-        token={token}
-        type="leads"
-      />
+      {showLeadFollowUp && (
+        <Suspense fallback={null}>
+          <AddLeadFollowUpFormNew
+            open={showLeadFollowUp}
+            onClose={() => setShowLeadFollowUp(false)}
+            baseApi={BASE_API}
+            token={token}
+            leadId={followUpLeadId}
+            onSuccess={() => {
+              fetchData(currentPage);
+              setShowLeadFollowUp(false);
+              setFollowUpLeadId(null);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <SendEmailModal
-        open={showEmailModal}
-        onClose={() => setShowEmailModal(false)}
-        recipientEmail={emailModalData.recipientEmail}
-        recipientName={emailModalData.recipientName}
-        recipientPhone={emailModalData.recipientPhone}
-        siteName={emailModalData.siteName}
-        requirements={emailModalData.requirements}
-        followupCount={emailModalData.followupCount}
-        type={emailModalData.type || "lead"}
-        initialChannel={emailModalData.initialChannel || "email"}
-        baseApi={BASE_API}
-        token={token}
-      />
+      {showQuotationForm && (
+        <Suspense fallback={null}>
+          <AddQuotation
+            leadData={quotationLeadData}
+            onBack={() => {
+              setShowQuotationForm(false);
+              setQuotationLeadData(null);
+              fetchData(currentPage);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {showBulkImportModal && (
+        <Suspense fallback={null}>
+          <BulkImportModal
+            open={showBulkImportModal}
+            onClose={() => setShowBulkImportModal(false)}
+            onSuccess={() => fetchData(currentPage)}
+            title="Import Leads (CSV)"
+            sampleCsvUrl={`${BASE_API}/lead/lead/sample-csv/`}
+            importEndpoint={`${BASE_API}/lead/lead/import-bulk/`}
+            token={token}
+            type="leads"
+          />
+        </Suspense>
+      )}
+
+      {showEmailModal && (
+        <Suspense fallback={null}>
+          <SendEmailModal
+            open={showEmailModal}
+            onClose={() => setShowEmailModal(false)}
+            recipientEmail={emailModalData.recipientEmail}
+            recipientName={emailModalData.recipientName}
+            recipientPhone={emailModalData.recipientPhone}
+            siteName={emailModalData.siteName}
+            requirements={emailModalData.requirements}
+            followupCount={emailModalData.followupCount}
+            type={emailModalData.type || "lead"}
+            initialChannel={emailModalData.initialChannel || "email"}
+            baseApi={BASE_API}
+            token={token}
+          />
+        </Suspense>
+      )}
 
     </Base>
   );

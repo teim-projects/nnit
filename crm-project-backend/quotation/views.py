@@ -142,10 +142,20 @@ class QuotationViewSet(viewsets.ModelViewSet):
     ]
 
     def get_queryset(self):
-        """Simplified queryset - let the serializer handle nested relations"""
+        """Prefetch quotation relations to eliminate N+1 queries on list/detail."""
         try:
-            # Just get quotations with customer, let serializer handle the rest
-            return Quotation.objects.all().select_related("customer").order_by("-id")
+            return (
+                Quotation.objects
+                .select_related("customer", "branch", "site")
+                .prefetch_related(
+                    "versions",
+                    "versions__quotation",
+                    "versions__high_side_items",
+                    "versions__low_side_items",
+                    "terms",
+                )
+                .order_by("-id")
+            )
         except Exception as e:
             logger.error(f"Error in get_queryset: {str(e)}")
             return Quotation.objects.none()

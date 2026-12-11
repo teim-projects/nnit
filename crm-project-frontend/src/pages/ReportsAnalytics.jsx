@@ -220,12 +220,12 @@ export default function ReportsAnalytics() {
 
     try {
       const [leads, customers, quotations, products, staff, roles] = await Promise.all([
-        safeFetch(`${BASE_API}/lead/lead/?page_size=1000`),
-        safeFetch(`${BASE_API}/lead/customer/?page_size=1000`),
-        safeFetch(`${BASE_API}/api/quotation/quotation/?page_size=1000`),
-        safeFetch(`${BASE_API}/parking/products/?page_size=1000`),
-        safeFetch(`${BASE_API}/auth/staff/?page_size=1000`),
-        safeFetch(`${BASE_API}/auth/roles/?page_size=1000`)
+        safeFetch(`${BASE_API}/lead/lead/?limit=100`),
+        safeFetch(`${BASE_API}/lead/customer/?limit=100`),
+        safeFetch(`${BASE_API}/api/quotation/quotation/?limit=100`),
+        safeFetch(`${BASE_API}/parking/products/?limit=100`),
+        safeFetch(`${BASE_API}/auth/staff/?limit=100`),
+        safeFetch(`${BASE_API}/auth/roles/?limit=100`)
       ]);
 
       setDbLeads(leads);

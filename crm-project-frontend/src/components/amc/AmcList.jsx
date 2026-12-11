@@ -1,4 +1,4 @@
-import { useState, useEffect, Fragment } from "react";
+import { Suspense, lazy, useState, useEffect, Fragment } from "react";
 import { 
   MdEdit, 
   MdDelete, 
@@ -13,10 +13,11 @@ import {
 } from "react-icons/md";
 import { IoLogoWhatsapp } from "react-icons/io5";
 import Swal from "sweetalert2";
-import AddAmcForm from "./AddAmcForm";
-import ContractDetailModal from "./ContractDetailModal";
-import RenewAmcModal from "./RenewAmcModal";
-import SendEmailModal from "../SendEmailModal";
+
+const AddAmcForm = lazy(() => import("./AddAmcForm"));
+const ContractDetailModal = lazy(() => import("./ContractDetailModal"));
+const RenewAmcModal = lazy(() => import("./RenewAmcModal"));
+const SendEmailModal = lazy(() => import("../SendEmailModal"));
 
 export default function AmcList({ baseApi, token, filters = {} }) {
   const [contracts, setContracts] = useState([]);
@@ -666,55 +667,61 @@ export default function AmcList({ baseApi, token, filters = {} }) {
 
       {/* Add / Edit Form Modal */}
       {showAddForm && (
-        <AddAmcForm
-          open={showAddForm}
-          onClose={() => {
-            setShowAddForm(false);
-            setSelectedAmc(null);
-          }}
-          onSuccess={() => {
-            fetchContracts();
-          }}
-          baseApi={baseApi}
-          amc={selectedAmc}
-          token={token}
-        />
+        <Suspense fallback={null}>
+          <AddAmcForm
+            open={showAddForm}
+            onClose={() => {
+              setShowAddForm(false);
+              setSelectedAmc(null);
+            }}
+            onSuccess={() => {
+              fetchContracts();
+            }}
+            baseApi={baseApi}
+            amc={selectedAmc}
+            token={token}
+          />
+        </Suspense>
       )}
 
       {/* View Contract Details Modal */}
       {detailContract && (
-        <ContractDetailModal
-          contract={detailContract}
-          baseApi={baseApi}
-          token={token}
-          onClose={() => setDetailContract(null)}
-          onEdit={(item) => {
-            setDetailContract(null);
-            setSelectedAmc(item);
-            setShowAddForm(true);
-          }}
-          onAssignTech={(item) => {
-            setDetailContract(null);
-            setAssignAmcModal(item);
-            setSelectedTechId(item.assigned_technician || "");
-          }}
-          onToggleStatus={(id, st) => {
-            setDetailContract(null);
-            handleToggleStatus(id, st);
-          }}
-          onRefresh={() => fetchContracts()}
-        />
+        <Suspense fallback={null}>
+          <ContractDetailModal
+            contract={detailContract}
+            baseApi={baseApi}
+            token={token}
+            onClose={() => setDetailContract(null)}
+            onEdit={(item) => {
+              setDetailContract(null);
+              setSelectedAmc(item);
+              setShowAddForm(true);
+            }}
+            onAssignTech={(item) => {
+              setDetailContract(null);
+              setAssignAmcModal(item);
+              setSelectedTechId(item.assigned_technician || "");
+            }}
+            onToggleStatus={(id, st) => {
+              setDetailContract(null);
+              handleToggleStatus(id, st);
+            }}
+            onRefresh={() => fetchContracts()}
+          />
+        </Suspense>
       )}
 
       {/* Renew AMC Contract Modal */}
       {renewContract && (
-        <RenewAmcModal
-          contract={renewContract}
-          baseApi={baseApi}
-          token={token}
-          onClose={() => setRenewContract(null)}
-          onSuccess={() => fetchContracts()}
-        />
+        <Suspense fallback={null}>
+          <RenewAmcModal
+            contract={renewContract}
+            baseApi={baseApi}
+            token={token}
+            onClose={() => setRenewContract(null)}
+            onSuccess={() => fetchContracts()}
+          />
+        </Suspense>
       )}
 
       {/* Assign Technician Modal */}
@@ -779,21 +786,25 @@ export default function AmcList({ baseApi, token, filters = {} }) {
       )}
 
       {/* Send Email / WhatsApp Modal */}
-      <SendEmailModal
-        open={showEmailModal}
-        onClose={() => setShowEmailModal(false)}
-        recipientEmail={emailModalData.recipientEmail}
-        recipientName={emailModalData.recipientName}
-        recipientPhone={emailModalData.recipientPhone}
-        siteName={emailModalData.siteName}
-        requirements={emailModalData.requirements}
-        quotationNo={emailModalData.quotationNo}
-        amount={emailModalData.amount}
-        type="amc"
-        initialChannel={emailModalData.initialChannel || "email"}
-        baseApi={baseApi}
-        token={token}
-      />
+      {showEmailModal && (
+        <Suspense fallback={null}>
+          <SendEmailModal
+            open={showEmailModal}
+            onClose={() => setShowEmailModal(false)}
+            recipientEmail={emailModalData.recipientEmail}
+            recipientName={emailModalData.recipientName}
+            recipientPhone={emailModalData.recipientPhone}
+            siteName={emailModalData.siteName}
+            requirements={emailModalData.requirements}
+            quotationNo={emailModalData.quotationNo}
+            amount={emailModalData.amount}
+            type="amc"
+            initialChannel={emailModalData.initialChannel || "email"}
+            baseApi={baseApi}
+            token={token}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -40,7 +40,7 @@ export default function DesignerLeads() {
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       let allLeads = [];
       try {
-        const res = await fetch(`${API_URL}?page_size=1000`, { headers });
+        const res = await fetch(`${API_URL}?limit=100`, { headers });
         if (res.ok) {
           const data = await res.json();
           allLeads = Array.isArray(data) ? data : data.results || [];

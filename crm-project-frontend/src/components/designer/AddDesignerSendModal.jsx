@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { MdClose } from "react-icons/md";
 import { FiSend, FiPaperclip, FiTrash2, FiCamera, FiUploadCloud } from "react-icons/fi";
 import { resolveUserDisplayName, getCurrentUserDisplayName, healDesignRequests, isSameDesignRequest } from "../../utils/auth";
+import { fetchCurrentUser } from "../../hooks/useAuth";
 import { safeSaveDesignRequests } from "../../utils/designFileStorage";
+import SearchableSelect from "../common/SearchableSelect";
 import Swal from "sweetalert2";
 
 export default function AddDesignerSendModal({
@@ -53,11 +55,8 @@ export default function AddDesignerSendModal({
       if (!api || !t) return;
 
       try {
-        const res = await fetch(`${api.replace(/\/$/, "")}/auth/me/`, {
-          headers: { Authorization: `Bearer ${t}` },
-        });
-        if (res.ok) {
-          const user = await res.json();
+        const user = await fetchCurrentUser(api);
+        if (user) {
           const resolved = resolveUserDisplayName(user);
           if (resolved) {
             localStorage.setItem("user_name", resolved);
@@ -73,15 +72,15 @@ export default function AddDesignerSendModal({
     return () => { active = false; };
   }, [baseApi, token]);
 
-  // Fetch active leads for quick pre-fill
+  // Fetch active leads for quick pre-fill (initial 50; live search handles the rest)
   useEffect(() => {
     let isMounted = true;
     const fetchLeads = async () => {
-      if (!baseApi) return;
+      if (!baseApi || !open) return;
       setLoadingLeads(true);
       try {
         const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const res = await fetch(`${baseApi.replace(/\/$/, "")}/lead/lead/?page_size=300`, { headers });
+        const res = await fetch(`${baseApi.replace(/\/$/, "")}/lead/lead/?limit=50`, { headers });
         if (res.ok) {
           const data = await res.json();
           const list = Array.isArray(data) ? data : data.results || [];
@@ -95,6 +94,30 @@ export default function AddDesignerSendModal({
     };
     fetchLeads();
     return () => { isMounted = false; };
+  }, [baseApi, token, open]);
+
+  const loadLeadOptions = useCallback(async (searchText, { signal } = {}) => {
+    if (!baseApi) return [];
+    const qs = new URLSearchParams({ limit: "50" });
+    if (searchText) qs.set("search", searchText);
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch(`${baseApi.replace(/\/$/, "")}/lead/lead/?${qs.toString()}`, {
+      headers,
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data.results || [];
+    setAvailableLeads((prev) => {
+      const map = new Map(prev.map((l) => [String(l.id), l]));
+      list.forEach((l) => map.set(String(l.id), l));
+      return Array.from(map.values());
+    });
+    return list.map((l) => ({
+      value: String(l.id),
+      label: `#${l.id} - ${l.company_name || l.customer_name || l.customer?.name || "Lead"} (${l.project_name || "Project"})`,
+      raw: l,
+    }));
   }, [baseApi, token]);
 
   // Load initialData if editing
@@ -184,12 +207,11 @@ export default function AddDesignerSendModal({
   if (!open) return null;
 
   // Handle lead prefill selection
-  const handleLeadSelect = (e) => {
-    const leadId = e.target.value;
-    setSelectedLeadId(leadId);
+  const applyLeadSelection = (leadId, leadObj = null) => {
+    setSelectedLeadId(leadId || "");
     if (!leadId) return;
 
-    const lead = availableLeads.find((l) => String(l.id) === String(leadId));
+    const lead = leadObj || availableLeads.find((l) => String(l.id) === String(leadId));
     if (lead) {
       const coName = lead.company_name || lead.customer_name || lead.customer?.name || "";
       const contactPerson = lead.contact_person_name || lead.customer_name || "";
@@ -409,19 +431,16 @@ export default function AddDesignerSendModal({
                   Automatically fills Client Name, Project, Contact, and Requirements
                 </p>
               </div>
-              <select
-                value={selectedLeadId}
-                onChange={handleLeadSelect}
-                disabled={loadingLeads}
-                className="w-full sm:w-64 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-medium text-gray-800 focus:ring-2 focus:ring-indigo-500 shadow-xs"
-              >
-                <option value="">-- Choose Lead (or Manual) --</option>
-                {availableLeads.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    #{l.id} - {l.company_name || l.customer_name || l.customer?.name || "Lead"} ({l.project_name || "Project"})
-                  </option>
-                ))}
-              </select>
+              <div className="w-full sm:w-72">
+                <SearchableSelect
+                  value={selectedLeadId}
+                  loadOptions={loadLeadOptions}
+                  loadOnMount={false}
+                  isDisabled={loadingLeads}
+                  placeholder="-- Search Lead (or Manual) --"
+                  onChange={(leadId, opt) => applyLeadSelection(leadId, opt?.raw)}
+                />
+              </div>
             </div>
 
             {/* Sales Person Info Bar */}

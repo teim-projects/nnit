@@ -124,8 +124,12 @@ class QuotationSerializer(serializers.ModelSerializer):
         read_only_fields = ("quotation_no",)
 
     def get_terms(self, obj):
-        """Return terms for this quotation"""
-        terms = QuotationTerms.objects.filter(quotation=obj).order_by('sequence')
+        """Return terms for this quotation without N+1 queries when prefetched."""
+        cache = getattr(obj, '_prefetched_objects_cache', None)
+        if cache and 'terms' in cache:
+            terms = sorted(cache['terms'], key=lambda t: t.sequence)
+        else:
+            terms = QuotationTerms.objects.filter(quotation=obj).order_by('sequence')
         return QuotationTermsSerializer(terms, many=True).data
 
     # =====================================================

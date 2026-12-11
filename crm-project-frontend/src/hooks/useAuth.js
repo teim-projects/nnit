@@ -1,16 +1,116 @@
 import { useState, useEffect } from 'react';
 import { getStoredToken, logoutUser, refreshAccessToken, resolveUserDisplayName, healDesignRequests } from '../utils/auth';
 
+const AUTH_CACHE_TTL_MS = 60_000;
+let cachedAuth = { token: "", baseApi: "", data: null, fetchedAt: 0 };
+let inFlightAuthPromise = null;
+let inFlightKey = "";
+
+export function clearAuthCache() {
+  cachedAuth = { token: "", baseApi: "", data: null, fetchedAt: 0 };
+  inFlightAuthPromise = null;
+  inFlightKey = "";
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("authChange", clearAuthCache);
+  window.addEventListener("storage", (e) => {
+    if (!e.key || e.key === "access" || e.key === "access_token" || e.key === "token" || e.key === "authToken") {
+      clearAuthCache();
+    }
+  });
+}
+
+function getFreshCachedAuth(token, cleanBase) {
+  if (
+    cachedAuth.data &&
+    cachedAuth.token === token &&
+    cachedAuth.baseApi === cleanBase &&
+    Date.now() - cachedAuth.fetchedAt < AUTH_CACHE_TTL_MS
+  ) {
+    return cachedAuth.data;
+  }
+  return null;
+}
+
+export async function fetchCurrentUser(baseApi, { forceRefresh = false } = {}) {
+  const token = getStoredToken();
+  const cleanBase = (baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+  if (!token || !cleanBase) {
+    clearAuthCache();
+    return null;
+  }
+
+  if (!forceRefresh) {
+    const fresh = getFreshCachedAuth(token, cleanBase);
+    if (fresh) return fresh;
+  }
+
+  const key = `${cleanBase}::${token}`;
+  if (!forceRefresh && inFlightAuthPromise && inFlightKey === key) {
+    return inFlightAuthPromise;
+  }
+
+  inFlightKey = key;
+  inFlightAuthPromise = (async () => {
+    let res = await fetch(`${cleanBase}/auth/me/`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (res.status === 401) {
+      const refreshed = await refreshAccessToken(cleanBase);
+      if (refreshed) {
+        res = await fetch(`${cleanBase}/auth/me/`, {
+          headers: { Authorization: `Bearer ${refreshed}` }
+        });
+      }
+    }
+
+    if (!res.ok) {
+      if (res.status === 401 && getStoredToken() === token) {
+        clearAuthCache();
+        logoutUser(true);
+      }
+      throw new Error(`Auth check failed (${res.status})`);
+    }
+
+    const data = await res.json();
+    cachedAuth = {
+      token: getStoredToken() || token,
+      baseApi: cleanBase,
+      data,
+      fetchedAt: Date.now()
+    };
+    return data;
+  })().finally(() => {
+    if (inFlightKey === key) {
+      inFlightAuthPromise = null;
+      inFlightKey = "";
+    }
+  });
+
+  return inFlightAuthPromise;
+}
+
 export function useUserRole(baseApi) {
-  const [userRole, setUserRole] = useState(null);
-  const [userData, setUserData] = useState(null);
-  const [userName, setUserName] = useState(() => localStorage.getItem("user_name") || "");
-  const [isSuperUser, setIsSuperUser] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialToken = getStoredToken();
+  const initialBase = (baseApi || import.meta.env.VITE_BASE_API_URL || "").replace(/\/$/, "");
+  const initialCached = initialToken && initialBase ? getFreshCachedAuth(initialToken, initialBase) : null;
+
+  const [userRole, setUserRole] = useState(() => initialCached?.role ?? null);
+  const [userData, setUserData] = useState(() => initialCached ?? null);
+  const [userName, setUserName] = useState(() =>
+    initialCached ? (resolveUserDisplayName(initialCached) || localStorage.getItem("user_name") || "") : (localStorage.getItem("user_name") || "")
+  );
+  const [isSuperUser, setIsSuperUser] = useState(() =>
+    initialCached ? (!!initialCached.is_superuser || initialCached.role?.name?.toLowerCase() === 'admin') : false
+  );
+  const [isLoading, setIsLoading] = useState(() => !initialCached);
   const [trigger, setTrigger] = useState(0);
 
   useEffect(() => {
     const handleAuthChange = () => {
+      clearAuthCache();
       setTrigger(prev => prev + 1);
     };
     window.addEventListener("authChange", handleAuthChange);
@@ -32,53 +132,40 @@ export function useUserRole(baseApi) {
       return;
     }
 
-    const fetchMe = async (activeToken) => {
-      let res = await fetch(`${cleanBase}/auth/me/`, {
-        headers: { Authorization: `Bearer ${activeToken}` }
-      });
+    const applyUserData = (data) => {
+      setUserData(data);
+      setUserRole(data.role);
+      setIsSuperUser(!!data.is_superuser || data.role?.name?.toLowerCase() === 'admin');
 
-      if (res.status === 401) {
-        const refreshed = await refreshAccessToken(cleanBase);
-        if (refreshed) {
-          res = await fetch(`${cleanBase}/auth/me/`, {
-            headers: { Authorization: `Bearer ${refreshed}` }
-          });
-        }
+      const resolvedName = resolveUserDisplayName(data);
+      if (resolvedName) {
+        setUserName(resolvedName);
+        localStorage.setItem("user_name", resolvedName);
+        healDesignRequests(resolvedName);
       }
-
-      if (!res.ok) {
-        if (res.status === 401 && getStoredToken() === activeToken) {
-          logoutUser(true);
-        }
-        throw new Error(`Auth check failed (${res.status})`);
-      }
-
-      return res.json();
+      if (data.email) localStorage.setItem("user_email", data.email);
+      if (data.mobile_no) localStorage.setItem("user_mobile", data.mobile_no);
+      if (data.first_name) localStorage.setItem("user_first_name", data.first_name);
+      if (data.last_name) localStorage.setItem("user_last_name", data.last_name);
+      if (data.id) localStorage.setItem("user_id", String(data.id));
+      if (data.role?.name) localStorage.setItem("user_role", data.role.name);
+      localStorage.setItem("user_is_superuser", data.is_superuser ? "true" : "false");
     };
 
-    setIsLoading(true);
-    fetchMe(token)
-      .then(data => {
-        if (cancelled) return;
-        setUserData(data);
-        setUserRole(data.role);
-        setIsSuperUser(!!data.is_superuser || data.role?.name?.toLowerCase() === 'admin');
+    const cached = getFreshCachedAuth(token, cleanBase);
+    if (cached) {
+      applyUserData(cached);
+      setIsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
 
-        // Resolve display name and persist to localStorage
-        const resolvedName = resolveUserDisplayName(data);
-        if (resolvedName) {
-          setUserName(resolvedName);
-          localStorage.setItem("user_name", resolvedName);
-          // Automatically heal any existing design requests that had placeholder "Sales Person"
-          healDesignRequests(resolvedName);
-        }
-        if (data.email) localStorage.setItem("user_email", data.email);
-        if (data.mobile_no) localStorage.setItem("user_mobile", data.mobile_no);
-        if (data.first_name) localStorage.setItem("user_first_name", data.first_name);
-        if (data.last_name) localStorage.setItem("user_last_name", data.last_name);
-        if (data.id) localStorage.setItem("user_id", String(data.id));
-        if (data.role?.name) localStorage.setItem("user_role", data.role.name);
-        localStorage.setItem("user_is_superuser", data.is_superuser ? "true" : "false");
+    setIsLoading(true);
+    fetchCurrentUser(cleanBase)
+      .then(data => {
+        if (cancelled || !data) return;
+        applyUserData(data);
       })
       .catch(err => {
         if (cancelled) return;

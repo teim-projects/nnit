@@ -18,9 +18,21 @@ class CustomerSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'created_at', 'updated_at')
 
     def get_total_leads(self, obj):
+        annotated = getattr(obj, 'total_leads_count', None)
+        if annotated is not None:
+            return annotated
+        cache = getattr(obj, '_prefetched_objects_cache', None)
+        if cache and 'leads' in cache:
+            return len(cache['leads'])
         return obj.leads.count()
-    
+
     def get_active_leads(self, obj):
+        annotated = getattr(obj, 'active_leads_count', None)
+        if annotated is not None:
+            return annotated
+        cache = getattr(obj, '_prefetched_objects_cache', None)
+        if cache and 'leads' in cache:
+            return sum(1 for lead in cache['leads'] if lead.status not in ('closed', 'close_win', 'close_loss'))
         return obj.leads.exclude(status__in=['closed', 'close_win', 'close_loss']).count()
 
     def validate_contact_number(self, value):
