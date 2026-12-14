@@ -6,11 +6,22 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import AccessToken
 from api.cache_utils import safe_cache_get, safe_cache_set, safe_cache_delete
+from api.permissions import HasModulePermission
 from .models import AMCContract, AMCStatus, AMCCycle
-from .serializers import AMCContractSerializer
+from .terms_models import AMCTermsMaster, AMCContractTerms, ensure_default_amc_terms
+from .serializers import (
+    AMCContractSerializer,
+    AMCTermsMasterSerializer,
+    AMCContractTermsSerializer,
+    AMCContractTermsBulkCreateSerializer,
+)
 
 
 class AMCContractViewSet(viewsets.ModelViewSet):
@@ -33,6 +44,7 @@ class AMCContractViewSet(viewsets.ModelViewSet):
             'cycles__created_by',
             'service_requests',
             'service_requests__assigned_technician',
+            'terms',
         )
         .order_by('-updated_at', '-created_at')
     )
@@ -721,3 +733,129 @@ class AMCCalendarEventsView(APIView):
 
         safe_cache_set("amc_calendar_events", events, timeout=60)
         return Response(events)
+
+
+class AMCTermsMasterViewSet(viewsets.ModelViewSet):
+    """ViewSet for managing master AMC Terms & Conditions templates."""
+    module_key = "terms"
+    queryset = AMCTermsMaster.objects.all()
+    serializer_class = AMCTermsMasterSerializer
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated, HasModulePermission]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, OrderingFilter]
+    filterset_fields = ["is_active", "is_default", "amc_type"]
+    search_fields = ["title", "content"]
+    ordering_fields = ["sequence", "created_at"]
+    ordering = ["sequence"]
+    pagination_class = None
+
+    def list(self, request, *args, **kwargs):
+        ensure_default_amc_terms()
+        return super().list(request, *args, **kwargs)
+
+    @action(detail=False, methods=["post"], url_path="reorder")
+    def reorder(self, request):
+        term_ids = request.data.get("term_ids", [])
+        for index, term_id in enumerate(term_ids, start=1):
+            AMCTermsMaster.objects.filter(pk=term_id).update(sequence=index)
+        return Response({"message": "AMC terms reordered successfully"})
+
+
+class AMCContractTermsViewSet(viewsets.ModelViewSet):
+    """ViewSet for managing terms attached to a specific AMC contract."""
+    queryset = AMCContractTerms.objects.all()
+    serializer_class = AMCContractTermsSerializer
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
+    filterset_fields = ["amc_contract", "is_customized"]
+    ordering = ["sequence"]
+    pagination_class = None
+
+    @action(detail=False, methods=["post"], url_path="bulk-create")
+    def bulk_create(self, request):
+        serializer = AMCContractTermsBulkCreateSerializer(data=request.data)
+        if serializer.is_valid():
+            terms = serializer.create(serializer.validated_data)
+            result_serializer = AMCContractTermsSerializer(terms, many=True)
+            return Response(result_serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=False, methods=["post"], url_path="apply-defaults")
+    def apply_defaults(self, request):
+        amc_id = request.data.get("amc_contract")
+        if not amc_id:
+            return Response(
+                {"error": "amc_contract field is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        amc = get_object_or_404(AMCContract, pk=amc_id)
+        ensure_default_amc_terms()
+        AMCContractTerms.objects.filter(amc_contract=amc).delete()
+
+        default_terms = AMCTermsMaster.objects.filter(
+            is_active=True,
+            is_default=True,
+            amc_type__in=["all", amc.amc_type],
+        ).order_by("sequence")
+
+        created_terms = []
+        for idx, term in enumerate(default_terms, start=1):
+            ct = AMCContractTerms.objects.create(
+                amc_contract=amc,
+                master_term=term,
+                title=term.title,
+                content=term.content,
+                sequence=idx,
+                is_customized=False,
+            )
+            created_terms.append(ct)
+
+        serializer = AMCContractTermsSerializer(created_terms, many=True)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+def amc_pdf_view(request, amc_id):
+    """
+    GET /api/amc/contracts/<amc_id>/pdf/
+    Supports Authorization: Bearer <jwt> header or ?token=<jwt> query parameter.
+    """
+    from django.contrib.auth import get_user_model
+    from .utils.pdf_generator import generate_amc_pdf
+
+    User = get_user_model()
+    token_str = request.GET.get("token", "")
+    if not token_str:
+        auth_header = request.META.get("HTTP_AUTHORIZATION", "")
+        if auth_header.startswith("Bearer "):
+            token_str = auth_header.split(" ", 1)[1].strip()
+
+    if not token_str:
+        return HttpResponse("Missing token", status=401)
+
+    try:
+        token = AccessToken(token_str)
+        User.objects.get(pk=token["user_id"])
+    except (TokenError, User.DoesNotExist, KeyError):
+        return HttpResponse("Invalid or expired token", status=401)
+
+    contract = get_object_or_404(
+        AMCContract.objects.select_related("customer"),
+        pk=amc_id,
+    )
+
+    try:
+        pdf_content = generate_amc_pdf(
+            contract,
+            base_url=request.build_absolute_uri("/"),
+        )
+    except Exception as exc:
+        return HttpResponse(f"Error generating AMC PDF: {str(exc)}", status=500)
+
+    is_download = request.GET.get("download") in ("1", "true", "yes")
+    disposition = "attachment" if is_download else "inline"
+    filename = f"{(contract.contract_id or f'AMC-{contract.id}').replace('/', '_')}.pdf"
+    response = HttpResponse(pdf_content, content_type="application/pdf")
+    response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+    return response

@@ -347,7 +347,7 @@ class SimpleQuotationItemSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, default=1)
     unit_price = serializers.DecimalField(max_digits=12, decimal_places=2)
     description = serializers.CharField(required=False, allow_blank=True, default="")
-    installation_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0)
+    installation_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
     cars = serializers.IntegerField(required=False, allow_null=True)
     car_capacity = serializers.IntegerField(required=False, allow_null=True)
 
@@ -366,6 +366,18 @@ class SimpleQuotationSerializer(serializers.Serializer):
     sales_person = serializers.IntegerField(required=False, allow_null=True)
     sales_person_name = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     sales_person_phone = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+    transportation_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
+    packing_forwarding_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
+    loading_unloading_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
+    insurance_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
+    miscellaneous_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
+
+    transportation_charges_type = serializers.CharField(required=False, default="custom", allow_blank=True, allow_null=True)
+    packing_forwarding_charges_type = serializers.CharField(required=False, default="custom", allow_blank=True, allow_null=True)
+    loading_unloading_charges_type = serializers.CharField(required=False, default="custom", allow_blank=True, allow_null=True)
+    insurance_charges_type = serializers.CharField(required=False, default="custom", allow_blank=True, allow_null=True)
+    miscellaneous_charges_type = serializers.CharField(required=False, default="custom", allow_blank=True, allow_null=True)
 
     # Legacy fields for backward compatibility
     parking_product_id = serializers.IntegerField(required=False)
@@ -507,9 +519,9 @@ class SimpleQuotationSerializer(serializers.Serializer):
 
         for item_data in raw_items:
             product = ParkingProduct.objects.get(pk=item_data["parking_product_id"])
-            qty = int(item_data.get("quantity", 1))
-            u_price = float(item_data.get("unit_price", 0))
-            inst_charges = float(item_data.get("installation_charges", 0))
+            qty = int(item_data.get("quantity") or 1)
+            u_price = float(item_data.get("unit_price") or 0)
+            inst_charges = float(item_data.get("installation_charges") or 0)
             desc = item_data.get("description") or f"{product.product_name} ({product.category.display_name})"
 
             custom_cars = item_data.get("cars") if item_data.get("cars") is not None else item_data.get("car_capacity")

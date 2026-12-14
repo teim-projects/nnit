@@ -36,6 +36,14 @@ export function openServicePdf(service) {
   };
 
   const getCustAddress = (s) => {
+    const serviceSiteParts = [
+      s.site_name,
+      s.site_address,
+      [s.site_city, s.site_state, s.site_pincode].filter(Boolean).join(", "),
+    ].filter(Boolean);
+    if (serviceSiteParts.length > 0) {
+      return serviceSiteParts.join(" — ");
+    }
     if (s.customer_details) {
       return (
         s.customer_details.site_address ||
@@ -44,7 +52,7 @@ export function openServicePdf(service) {
         "N/A"
       );
     }
-    return s.site_address || s.address || "N/A";
+    return s.address || "N/A";
   };
 
   const formatDate = (isoStr) => {
@@ -76,6 +84,9 @@ export function openServicePdf(service) {
   const amcAnnualValue = service.amc_contract_details?.annual_value || service.amc_contract_annual_value || null;
   const amcAnnualFormatted = amcAnnualValue ? parseFloat(amcAnnualValue).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : null;
 
+  const custGst = service.gst_number || service.customer_details?.gst || "";
+  const stateCode = service.state_code || (custGst.length >= 2 ? custGst.substring(0, 2) : "");
+  const sacCode = service.sac_code || "";
   const headerBannerImg = "https://files.catbox.moe/4i67y4.jpg";
 
   const htmlContent = `
@@ -399,7 +410,9 @@ export function openServicePdf(service) {
             <tr><td class="lbl">Customer Name:</td><td class="val">${custName}</td></tr>
             <tr><td class="lbl">Contact Number:</td><td class="val">${custPhone}</td></tr>
             <tr><td class="lbl">Email Address:</td><td class="val">${custEmail}</td></tr>
-            <tr><td class="lbl">Service Address:</td><td class="val">${custAddress}</td></tr>
+            <tr><td class="lbl">Site / Address:</td><td class="val">${custAddress}</td></tr>
+            ${custGst ? `<tr><td class="lbl">GST Number:</td><td class="val">${custGst}</td></tr>` : ""}
+            ${stateCode ? `<tr><td class="lbl">State Code:</td><td class="val">${stateCode}</td></tr>` : ""}
           </table>
         </div>
 
@@ -408,6 +421,7 @@ export function openServicePdf(service) {
           <table class="table-details">
             <tr><td class="lbl">Service Type:</td><td class="val">${serviceTypeDisplay}</td></tr>
             <tr><td class="lbl">Product / Equipment:</td><td class="val">${service.product_name || 'Car Parking System'}</td></tr>
+            ${sacCode ? `<tr><td class="lbl">SAC Code:</td><td class="val">${sacCode}</td></tr>` : ""}
             <tr><td class="lbl">Scheduled Date:</td><td class="val" style="color:#2563eb;">${scheduledDate}</td></tr>
             <tr><td class="lbl">Field Engineer:</td><td class="val">${techName} (${techPhone})</td></tr>
             ${(service.service_type === 'amc' || amcAnnualFormatted) ? `

@@ -1,6 +1,7 @@
 # quotation/utils/pdf_generator.py
 from django.template.loader import render_to_string
 from decimal import Decimal
+from datetime import datetime
 from django.conf import settings
 import logging
 import base64
@@ -133,7 +134,9 @@ def _item_base_amount(item):
 def _fmt_inr(value):
     """Format decimal as Indian number e.g. 1170000 → 11,70,000.00"""
     from decimal import Decimal
-    n = Decimal(str(value or 0))
+    n = Decimal(str(value or 0)).quantize(Decimal('0.01'))
+    sign = "-" if n < 0 else ""
+    n = abs(n)
     # Split into integer and decimal parts
     int_part = int(n)
     dec_part = int(round((n - int_part) * 100))
@@ -150,7 +153,7 @@ def _fmt_inr(value):
             groups.append(rest)
         groups.reverse()
         s = ",".join(groups) + "," + last3
-    return f"{s}.{dec_part:02d}"
+    return f"{sign}{s}.{dec_part:02d}"
 
 
 def _amount_in_words(amount):
@@ -180,11 +183,23 @@ def _build_simple_quotation_context(quotation, version):
     for item in high_items:
         qty = int(item.quantity or 0)
         unit_price = Decimal(str(item.unit_price or 0))
-        base_amt = Decimal(str(getattr(item, 'base_amount', None) or (qty * unit_price)))
+        inst_total = Decimal(str(getattr(item, 'mathadi_charges', None) or 0))
+        inst_per_system = (inst_total / Decimal(qty)).quantize(Decimal('0.01')) if qty > 0 else inst_total
+
+        base_amt = Decimal(str(getattr(item, 'base_amount', None) or 0))
         gst_amt = Decimal(str(getattr(item, 'gst_amount', None) or 0))
 
-        # Line item basic total (before GST)
-        line_total_basic = base_amt if base_amt > 0 else (qty * unit_price)
+        expected_without_inst = Decimal(qty) * unit_price
+        expected_with_inst = expected_without_inst + inst_total
+
+        # Line item basic total (before GST) includes product price + total installation
+        if base_amt > 0:
+            if inst_total > 0 and base_amt == expected_without_inst:
+                line_total_basic = expected_with_inst
+            else:
+                line_total_basic = base_amt
+        else:
+            line_total_basic = expected_with_inst
 
         # Car capacity calculation: check snapshot, master product, or default to 2 cars/unit
         car_capacity = 0
@@ -247,15 +262,14 @@ def _build_simple_quotation_context(quotation, version):
         if load_cap_str and "Capacity" not in description and "Ton" not in description and "KG" not in description:
             description = f"{description}\n{load_cap_str}"
 
-        inst_amt = Decimal(str(getattr(item, 'mathadi_charges', None) or 0))
-        inst_fmt = _fmt_inr(inst_amt) if inst_amt > 0 else '—'
+        inst_fmt = _fmt_inr(inst_per_system) if inst_per_system > 0 else '—'
 
         line_items.append({
             'description': description,
             'quantity': qty,
             'unit_price': unit_price,
             'unit_price_fmt': _fmt_inr(unit_price),
-            'installation': inst_amt,
+            'installation': inst_per_system,
             'installation_fmt': inst_fmt,
             'cars': total_cars,
             'total': line_total_basic,
@@ -283,6 +297,8 @@ def _build_simple_quotation_context(quotation, version):
     if total_gst_amount <= 0:
         total_gst_amount = grand_total - basic_total
 
+    total_gst_pct = float((total_gst_amount / basic_total) * 100) if basic_total > 0 else 18.00
+
     if gst_type == "CGST_SGST":
         cgst = Decimal(str(version.cgst_amount or 0))
         sgst = Decimal(str(version.sgst_amount or 0))
@@ -290,7 +306,7 @@ def _build_simple_quotation_context(quotation, version):
             cgst = (total_gst_amount / Decimal('2')).quantize(Decimal('0.01'))
             sgst = total_gst_amount - cgst
         igst = Decimal('0')
-        half_pct = "9.00"
+        half_pct = f"{total_gst_pct / 2:.2f}"
     else:
         igst = Decimal(str(version.igst_amount or 0))
         if igst <= 0 and total_gst_amount > 0:
@@ -298,8 +314,6 @@ def _build_simple_quotation_context(quotation, version):
         cgst = Decimal('0')
         sgst = Decimal('0')
         half_pct = "0.00"
-
-    total_gst_pct = float((total_gst_amount / basic_total) * 100) if basic_total > 0 else 18.00
 
     # Filler rows to give table some visual height (min 3 rows)
     filler_count = max(0, 3 - len(line_items))

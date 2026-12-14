@@ -140,6 +140,53 @@ class ServiceRequest(models.Model):
         default=0.00,
         verbose_name="Service Cost (₹)"
     )
+    gst_number = models.CharField(
+        max_length=15,
+        blank=True,
+        null=True,
+        verbose_name="GST Number"
+    )
+    state_code = models.CharField(
+        max_length=10,
+        blank=True,
+        null=True,
+        verbose_name="State Code"
+    )
+    sac_code = models.CharField(
+        max_length=20,
+        blank=True,
+        null=True,
+        verbose_name="SAC Code"
+    )
+    site_name = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        verbose_name="Site Name"
+    )
+    site_address = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name="Site Address"
+    )
+    site_city = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name="Site City"
+    )
+    site_state = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name="Site State"
+    )
+    site_pincode = models.CharField(
+        max_length=10,
+        blank=True,
+        null=True,
+        verbose_name="Site Pincode"
+    )
     resolution_notes = models.TextField(blank=True, null=True, verbose_name="Resolution Notes")
     before_service_photo = models.TextField(blank=True, null=True, verbose_name="Before Service Photo")
     after_service_photo = models.TextField(blank=True, null=True, verbose_name="After Service Photo")

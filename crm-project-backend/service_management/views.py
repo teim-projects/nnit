@@ -80,7 +80,11 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, OrderingFilter]
     filterset_fields = ['service_type', 'status', 'priority', 'customer', 'amc_contract', 'assigned_technician']
-    search_fields = ['service_id', 'title', 'description', 'customer__name', 'customer__contact_number', 'customer__poc_name', 'assigned_technician__name']
+    search_fields = [
+        'service_id', 'title', 'description', 'gst_number', 'sac_code',
+        'site_name', 'site_address', 'site_city',
+        'customer__name', 'customer__contact_number', 'customer__poc_name', 'assigned_technician__name'
+    ]
     ordering_fields = ['created_at', 'scheduled_date', 'priority', 'status', 'service_cost']
 
     def _invalidate_service_caches(self):
@@ -411,11 +415,11 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
                 limit = 100
 
             if not search and limit == 50:
-                cached = safe_cache_get("customers_lookup:default_50")
+                cached = safe_cache_get("customers_lookup:v2:default_50")
                 if cached is not None:
                     return Response(cached)
             elif not search and limit == 100:
-                cached = safe_cache_get("customers_lookup:default")
+                cached = safe_cache_get("customers_lookup:v2:default")
                 if cached is not None:
                     return Response(cached)
 
@@ -428,7 +432,11 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
                     Q(email__icontains=search)
                 )
 
-            rows = qs.order_by('-id').values('id', 'name', 'poc_name', 'contact_number', 'email')[:limit]
+            rows = qs.order_by('-id').values(
+                'id', 'name', 'poc_name', 'contact_number', 'email',
+                'gst', 'address', 'city', 'state', 'pin_code',
+                'site_address', 'site_city', 'site_state', 'site_pin_code'
+            )[:limit]
             customers = []
             for c in rows:
                 c_name = c['name'] or c['poc_name'] or f"Customer #{c['id']}"
@@ -441,11 +449,20 @@ class ServiceRequestViewSet(viewsets.ModelViewSet):
                     "phone": contact,
                     "contact_number": contact,
                     "email": c['email'] or '',
+                    "gst": c['gst'] or '',
+                    "address": c['address'] or '',
+                    "city": c['city'] or '',
+                    "state": c['state'] or '',
+                    "pin_code": c['pin_code'] or '',
+                    "site_address": c['site_address'] or '',
+                    "site_city": c['site_city'] or '',
+                    "site_state": c['site_state'] or '',
+                    "site_pin_code": c['site_pin_code'] or '',
                     "is_lead_only": False
                 })
 
             if not search and limit in (50, 100):
-                key = "customers_lookup:default_50" if limit == 50 else "customers_lookup:default"
+                key = "customers_lookup:v2:default_50" if limit == 50 else "customers_lookup:v2:default"
                 safe_cache_set(key, customers, timeout=60)
 
             return Response(customers)

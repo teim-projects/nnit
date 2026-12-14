@@ -13,7 +13,8 @@ import {
   MdPersonAdd,
   MdCalendarMonth,
   MdCheckCircle,
-  MdSave
+  MdSave,
+  MdPictureAsPdf
 } from "react-icons/md";
 import Swal from "sweetalert2";
 
@@ -254,6 +255,38 @@ export default function ContractDetailModal({
     }
   };
 
+  const handleOpenAmcPdf = async (download = false) => {
+    if (!baseApi || !currentContract?.id) return;
+    try {
+      const authToken =
+        token ||
+        localStorage.getItem("access") ||
+        localStorage.getItem("access_token") ||
+        localStorage.getItem("token") ||
+        "";
+      const url = `${baseApi}/api/amc/contracts/${currentContract.id}/pdf/${download ? "?download=1" : ""}`;
+      const res = await fetch(url, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
+      if (!res.ok) throw new Error(`Failed to generate AMC PDF (${res.status})`);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = `${(currentContract.contract_id || `AMC-${currentContract.id}`).replace(/\//g, "_")}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        window.open(objUrl, "_blank");
+      }
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "PDF Error", text: err.message });
+    }
+  };
+
   const getStatusBadge = (status) => {
     const s = (status || "").toLowerCase();
     switch (s) {
@@ -428,6 +461,12 @@ export default function ContractDetailModal({
 
             {/* Action Bar */}
             <div className="flex flex-wrap items-center justify-center gap-3 mt-5 p-3 bg-slate-50/80 rounded-xl border border-slate-200">
+              <button
+                onClick={() => handleOpenAmcPdf(false)}
+                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+              >
+                <MdPictureAsPdf size={16} /> View AMC PDF
+              </button>
               <button
                 onClick={() => onEdit?.(currentContract)}
                 className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"

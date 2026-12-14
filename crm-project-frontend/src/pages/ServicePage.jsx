@@ -2,6 +2,73 @@ import { Suspense, lazy, useState, useEffect, useMemo, useCallback } from "react
 import Base from "../components/Base";
 import SearchableSelect from "../components/common/SearchableSelect";
 import { openServicePdf } from "../utils/servicePdfGenerator";
+import { validateGSTNumber, getStateCodeFromGST } from "../utils/gstValidation";
+
+const INDIAN_STATE_CODES = [
+  { name: "Jammu and Kashmir", code: "01" },
+  { name: "Himachal Pradesh", code: "02" },
+  { name: "Punjab", code: "03" },
+  { name: "Chandigarh", code: "04" },
+  { name: "Uttarakhand", code: "05" },
+  { name: "Haryana", code: "06" },
+  { name: "Delhi", code: "07" },
+  { name: "Rajasthan", code: "08" },
+  { name: "Uttar Pradesh", code: "09" },
+  { name: "Bihar", code: "10" },
+  { name: "Sikkim", code: "11" },
+  { name: "Arunachal Pradesh", code: "12" },
+  { name: "Nagaland", code: "13" },
+  { name: "Manipur", code: "14" },
+  { name: "Mizoram", code: "15" },
+  { name: "Tripura", code: "16" },
+  { name: "Meghalaya", code: "17" },
+  { name: "Assam", code: "18" },
+  { name: "West Bengal", code: "19" },
+  { name: "Jharkhand", code: "20" },
+  { name: "Odisha", code: "21" },
+  { name: "Chhattisgarh", code: "22" },
+  { name: "Madhya Pradesh", code: "23" },
+  { name: "Gujarat", code: "24" },
+  { name: "Dadra and Nagar Haveli and Daman and Diu", code: "26" },
+  { name: "Maharashtra", code: "27" },
+  { name: "Karnataka", code: "29" },
+  { name: "Goa", code: "30" },
+  { name: "Lakshadweep", code: "31" },
+  { name: "Kerala", code: "32" },
+  { name: "Tamil Nadu", code: "33" },
+  { name: "Puducherry", code: "34" },
+  { name: "Andaman and Nicobar Islands", code: "35" },
+  { name: "Telangana", code: "36" },
+  { name: "Andhra Pradesh", code: "37" },
+  { name: "Ladakh", code: "38" },
+];
+
+const getStateCodeByStateName = (stateName) => {
+  if (!stateName) return "";
+  const normalized = stateName.trim().toLowerCase();
+  const match = INDIAN_STATE_CODES.find((s) => s.name.toLowerCase() === normalized);
+  return match ? match.code : "";
+};
+
+const getEmptyServiceForm = () => ({
+  service_type: "warranty",
+  customer: "",
+  product_name: "",
+  title: "",
+  description: "",
+  priority: "medium",
+  scheduled_date: new Date().toISOString().split("T")[0],
+  service_cost: "0.00",
+  assigned_technician: "",
+  gst_number: "",
+  state_code: "",
+  sac_code: "",
+  site_name: "",
+  site_address: "",
+  site_city: "",
+  site_state: "",
+  site_pincode: "",
+});
 
 const ContractDetailModal = lazy(() => import("../components/amc/ContractDetailModal"));
 import {
@@ -50,17 +117,7 @@ export default function ServicePage() {
   // Create / Edit Modal state
   const [showModal, setShowModal] = useState(false);
   const [editingService, setEditingService] = useState(null);
-  const [formData, setFormData] = useState({
-    service_type: "warranty",
-    customer: "",
-    product_name: "",
-    title: "",
-    description: "",
-    priority: "medium",
-    scheduled_date: "",
-    service_cost: "0.00",
-    assigned_technician: ""
-  });
+  const [formData, setFormData] = useState(getEmptyServiceForm);
 
   // Assign Technician Modal state
   const [assignModalService, setAssignModalService] = useState(null);
@@ -243,17 +300,7 @@ export default function ServicePage() {
 
   const handleOpenAdd = () => {
     setEditingService(null);
-    setFormData({
-      service_type: "warranty",
-      customer: "",
-      product_name: "",
-      title: "",
-      description: "",
-      priority: "medium",
-      scheduled_date: new Date().toISOString().split("T")[0],
-      service_cost: "0.00",
-      assigned_technician: ""
-    });
+    setFormData(getEmptyServiceForm());
     setShowModal(true);
   };
 
@@ -261,6 +308,7 @@ export default function ServicePage() {
     setEditingService(srv);
     setFormData({
       service_type: srv.service_type || "warranty",
+      amc_contract: srv.amc_contract || "",
       customer: srv.customer || "",
       product_name: srv.product_name || "",
       title: srv.title || "",
@@ -268,7 +316,15 @@ export default function ServicePage() {
       priority: srv.priority || "medium",
       scheduled_date: srv.scheduled_date || "",
       service_cost: srv.service_cost || "0.00",
-      assigned_technician: srv.assigned_technician || ""
+      assigned_technician: srv.assigned_technician || "",
+      gst_number: srv.gst_number || "",
+      state_code: srv.state_code || "",
+      sac_code: srv.sac_code || "",
+      site_name: srv.site_name || "",
+      site_address: srv.site_address || "",
+      site_city: srv.site_city || "",
+      site_state: srv.site_state || "",
+      site_pincode: srv.site_pincode || "",
     });
     setShowModal(true);
   };
@@ -285,8 +341,24 @@ export default function ServicePage() {
       return;
     }
 
+    const trimmedGst = (formData.gst_number || "").trim().toUpperCase();
+    if (trimmedGst) {
+      const gstCheck = validateGSTNumber(trimmedGst);
+      if (!gstCheck.isValid) {
+        Swal.fire({ icon: "warning", title: "Invalid GST Number", text: gstCheck.error });
+        return;
+      }
+    }
+
+    const trimmedPincode = (formData.site_pincode || "").trim();
+    if (trimmedPincode && !/^\d{6}$/.test(trimmedPincode)) {
+      Swal.fire({ icon: "warning", title: "Invalid Site Pincode", text: "Site Pincode must be exactly 6 digits." });
+      return;
+    }
+
     const payload = {
       service_type: formData.service_type || "warranty",
+      ...(formData.amc_contract ? { amc_contract: parseInt(formData.amc_contract, 10) } : {}),
       customer: formData.customer,
       product_name: formData.product_name.trim() || null,
       title: formData.title.trim(),
@@ -294,7 +366,15 @@ export default function ServicePage() {
       priority: formData.priority,
       scheduled_date: formData.scheduled_date || null,
       service_cost: parseFloat(formData.service_cost) || 0.00,
-      assigned_technician: formData.assigned_technician ? parseInt(formData.assigned_technician, 10) : null
+      assigned_technician: formData.assigned_technician ? parseInt(formData.assigned_technician, 10) : null,
+      gst_number: trimmedGst || null,
+      state_code: (formData.state_code || "").trim() || null,
+      sac_code: (formData.sac_code || "").trim() || null,
+      site_name: (formData.site_name || "").trim() || null,
+      site_address: (formData.site_address || "").trim() || null,
+      site_city: (formData.site_city || "").trim() || null,
+      site_state: (formData.site_state || "").trim() || null,
+      site_pincode: trimmedPincode || null,
     };
 
     try {
@@ -937,6 +1017,12 @@ export default function ServicePage() {
                     onChange={(amcId, opt) => {
                       const selectedAMC = opt?.raw || amcContracts.find((a) => String(a.id) === String(amcId));
                       if (selectedAMC) {
+                        const cust = selectedAMC.customer_details || {};
+                        const amcGst = (cust.gst || "").toUpperCase();
+                        const amcSiteState = cust.site_state || cust.state || "";
+                        const amcStateCode =
+                          (amcGst.length >= 2 && /^\d{2}/.test(amcGst) ? amcGst.substring(0, 2) : "") ||
+                          getStateCodeByStateName(amcSiteState);
                         setFormData(prev => ({
                           ...prev,
                           amc_contract: amcId,
@@ -945,7 +1031,14 @@ export default function ServicePage() {
                           product_name: selectedAMC.product || prev.product_name,
                           assigned_technician: selectedAMC.assigned_technician?.id || selectedAMC.assigned_technician || prev.assigned_technician,
                           description: selectedAMC.default_work_description || selectedAMC.scope_of_support || prev.description,
-                          service_cost: selectedAMC.annual_value ? String(selectedAMC.annual_value) : prev.service_cost
+                          service_cost: selectedAMC.annual_value ? String(selectedAMC.annual_value) : prev.service_cost,
+                          gst_number: prev.gst_number || amcGst,
+                          state_code: prev.state_code || amcStateCode,
+                          site_name: prev.site_name || selectedAMC.project_name || "",
+                          site_address: prev.site_address || selectedAMC.default_customer_address || cust.site_address || cust.address || "",
+                          site_city: prev.site_city || cust.site_city || cust.city || "",
+                          site_state: prev.site_state || amcSiteState,
+                          site_pincode: prev.site_pincode || cust.site_pin_code || cust.pin_code || "",
                         }));
                       } else {
                         setFormData(prev => ({ ...prev, amc_contract: amcId || "" }));
@@ -973,7 +1066,28 @@ export default function ServicePage() {
                     loadOptions={loadCustomerOptions}
                     loadOnMount={false}
                     placeholder="-- Search Customer by Name or Phone --"
-                    onChange={(custId) => setFormData({ ...formData, customer: custId })}
+                    onChange={(custId, opt) => {
+                      const cust = opt?.raw || customers.find((c) => String(c.id) === String(custId));
+                      if (cust) {
+                        const custGst = (cust.gst || "").toUpperCase();
+                        const custSiteState = cust.site_state || cust.state || "";
+                        const custStateCode =
+                          (custGst.length >= 2 && /^\d{2}/.test(custGst) ? custGst.substring(0, 2) : "") ||
+                          getStateCodeByStateName(custSiteState);
+                        setFormData((prev) => ({
+                          ...prev,
+                          customer: custId,
+                          gst_number: prev.gst_number || custGst,
+                          state_code: prev.state_code || custStateCode,
+                          site_address: prev.site_address || cust.site_address || cust.address || "",
+                          site_city: prev.site_city || cust.site_city || cust.city || "",
+                          site_state: prev.site_state || custSiteState,
+                          site_pincode: prev.site_pincode || cust.site_pin_code || cust.pin_code || "",
+                        }));
+                      } else {
+                        setFormData((prev) => ({ ...prev, customer: custId || "" }));
+                      }
+                    }}
                   />
                 </div>
 
@@ -1081,6 +1195,155 @@ export default function ServicePage() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                {/* GST, State Code & SAC Code */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                  <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Tax &amp; Billing Details
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        GST Number
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        placeholder="e.g. 27AAAAA0000A1Z5"
+                        value={formData.gst_number}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15);
+                          const extractedStateCode = getStateCodeFromGST(val);
+                          setFormData((prev) => ({
+                            ...prev,
+                            gst_number: val,
+                            state_code:
+                              extractedStateCode && /^\d{2}$/.test(extractedStateCode) && (!prev.state_code || prev.state_code === getStateCodeFromGST(prev.gst_number))
+                                ? extractedStateCode
+                                : prev.state_code,
+                          }));
+                        }}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white uppercase"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        State Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder="e.g. 27"
+                        value={formData.state_code}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, state_code: e.target.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase() }))}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        SAC Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        placeholder="e.g. 998719"
+                        value={formData.sac_code}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, sac_code: e.target.value.replace(/\s/g, "").toUpperCase() }))}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Site Details */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                  <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Site Details
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Site / Project Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Skyline Residency / Tower A Parking"
+                      value={formData.site_name}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, site_name: e.target.value }))}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Site Address
+                    </label>
+                    <textarea
+                      rows="2"
+                      placeholder="Enter site address / location..."
+                      value={formData.site_address}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, site_address: e.target.value }))}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white resize-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Site City
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Pune"
+                        value={formData.site_city}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, site_city: e.target.value }))}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Site State
+                      </label>
+                      <input
+                        type="text"
+                        list="service-indian-states"
+                        placeholder="e.g. Maharashtra"
+                        value={formData.site_state}
+                        onChange={(e) => {
+                          const stateVal = e.target.value;
+                          const matchedCode = getStateCodeByStateName(stateVal);
+                          setFormData((prev) => ({
+                            ...prev,
+                            site_state: stateVal,
+                            state_code: matchedCode && !prev.state_code ? matchedCode : prev.state_code,
+                          }));
+                        }}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                      />
+                      <datalist id="service-indian-states">
+                        {INDIAN_STATE_CODES.map((st) => (
+                          <option key={st.code} value={st.name} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Site Pincode
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        placeholder="e.g. 411001"
+                        value={formData.site_pincode}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, site_pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Description */}
@@ -1334,6 +1597,46 @@ export default function ServicePage() {
                     )}
                   </span>
                 </div>
+
+                {(viewingServiceCall.gst_number || viewingServiceCall.state_code || viewingServiceCall.sac_code) && (
+                  <div className="grid grid-cols-3 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                    <div>
+                      <span className="text-slate-500 font-semibold block mb-0.5">GST Number:</span>
+                      <span className="font-bold text-slate-800">{viewingServiceCall.gst_number || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 font-semibold block mb-0.5">State Code:</span>
+                      <span className="font-bold text-slate-800">{viewingServiceCall.state_code || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 font-semibold block mb-0.5">SAC Code:</span>
+                      <span className="font-bold text-slate-800">{viewingServiceCall.sac_code || "—"}</span>
+                    </div>
+                  </div>
+                )}
+
+                {(viewingServiceCall.site_name ||
+                  viewingServiceCall.site_address ||
+                  viewingServiceCall.site_city ||
+                  viewingServiceCall.site_state ||
+                  viewingServiceCall.site_pincode) && (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1">
+                    <span className="text-slate-500 font-semibold block">Site Details:</span>
+                    {viewingServiceCall.site_name && (
+                      <div className="font-bold text-slate-800">{viewingServiceCall.site_name}</div>
+                    )}
+                    {viewingServiceCall.site_address && (
+                      <div className="text-slate-700 whitespace-pre-line">{viewingServiceCall.site_address}</div>
+                    )}
+                    {(viewingServiceCall.site_city || viewingServiceCall.site_state || viewingServiceCall.site_pincode) && (
+                      <div className="text-slate-600">
+                        {[viewingServiceCall.site_city, viewingServiceCall.site_state, viewingServiceCall.site_pincode]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <span className="text-slate-500 font-semibold block mb-0.5">Title & Problem Description:</span>

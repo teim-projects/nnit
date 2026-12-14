@@ -95,6 +95,24 @@ class AMCContract(models.Model):
     default_gps_location = models.URLField(blank=True, null=True, verbose_name="Default GPS Location")
     default_work_description = models.TextField(blank=True, null=True, verbose_name="Default Work Description")
 
+    units_count = models.PositiveIntegerField(default=1, verbose_name="No. of Units / Cars")
+    per_unit_rate = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="Per Unit / Car Rate (₹)"
+    )
+    gst_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="GST %"
+    )
+    gst_number = models.CharField(max_length=15, blank=True, null=True, verbose_name="GST Number")
+    state_code = models.CharField(max_length=10, blank=True, null=True, verbose_name="State Code")
+    sac_code = models.CharField(max_length=20, blank=True, null=True, default="998718", verbose_name="SAC Code")
+    site_address = models.TextField(blank=True, null=True, verbose_name="Site Address")
+
     RENEWAL_CHOICES = [
         ("PENDING", "Pending"),
         ("REQUESTED", "Requested"),
@@ -635,3 +653,6 @@ class AMCRenewal(models.Model):
     def __str__(self):
         contract_id = self.amc_contract.contract_id if self.amc_contract else "No Contract"
         return f"{contract_id} - Renewal ({self.get_status_display()})"
+
+
+from .terms_models import AMCTermsMaster, AMCContractTerms  # noqa: E402,F401

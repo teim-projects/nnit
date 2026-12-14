@@ -1,8 +1,11 @@
+import re
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from lead_management.serializers import CustomerSerializer
 from api.serializers import CustomUserDetailsSerializer
 from .models import Technician, ServiceRequest, ServiceStatus
+
+GST_PATTERN = re.compile(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}[Z]{1}[0-9A-Z]{1}$')
 
 User = get_user_model()
 
@@ -115,6 +118,34 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
         fields = "__all__"
         read_only_fields = ('id', 'service_id', 'created_at', 'updated_at')
 
+    def validate_gst_number(self, value):
+        if not value:
+            return value
+        gst = value.strip().upper()
+        if gst and not GST_PATTERN.match(gst):
+            raise serializers.ValidationError("Invalid GST number format. Expected 15 characters like 27AAAAA0000A1Z5.")
+        return gst
+
+    def _apply_tax_and_site_defaults(self, validated_data, instance=None):
+        gst_number = validated_data.get("gst_number")
+        if gst_number and not validated_data.get("state_code") and not (instance and instance.state_code):
+            validated_data["state_code"] = gst_number[:2]
+
+        amc_contract = validated_data.get("amc_contract") or (instance.amc_contract if instance else None)
+        if amc_contract:
+            if not validated_data.get("site_name") and not (instance and instance.site_name) and amc_contract.project_name:
+                validated_data["site_name"] = amc_contract.project_name
+            if not validated_data.get("site_address") and not (instance and instance.site_address):
+                site_addr = amc_contract.default_customer_address or getattr(amc_contract.customer, "site_address", None)
+                if site_addr:
+                    validated_data["site_address"] = site_addr
+            if not validated_data.get("gst_number") and not (instance and instance.gst_number):
+                cust_gst = getattr(amc_contract.customer, "gst", None)
+                if cust_gst:
+                    validated_data["gst_number"] = cust_gst.strip().upper()
+                    if not validated_data.get("state_code") and not (instance and instance.state_code) and len(validated_data["gst_number"]) >= 2:
+                        validated_data["state_code"] = validated_data["gst_number"][:2]
+
     def create(self, validated_data):
         request = self.context.get("request")
         if request and request.user.is_authenticated and "created_by" not in validated_data:
@@ -134,6 +165,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             if not validated_data.get("service_cost") or validated_data.get("service_cost") == 0:
                 validated_data["service_cost"] = amc_contract.annual_value
 
+        self._apply_tax_and_site_defaults(validated_data)
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
@@ -146,4 +178,5 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             if not validated_data.get("assigned_technician") and not instance.assigned_technician and amc_contract.assigned_technician:
                 validated_data["assigned_technician"] = amc_contract.assigned_technician
 
+        self._apply_tax_and_site_defaults(validated_data, instance=instance)
         return super().update(instance, validated_data)
