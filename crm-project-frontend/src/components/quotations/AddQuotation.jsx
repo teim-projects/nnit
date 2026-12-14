@@ -72,7 +72,9 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
       description: "",
       quantity: 1,
       unitPriceLakhs: "",
-      installationLakhs: "",
+      installationRs: "",
+      cars: "",
+      userEditedCars: false,
     }
   ]);
 
@@ -209,7 +211,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
               description: it.description || "",
               quantity: it.quantity || 1,
               unitPriceLakhs: it.unit_price > 0 ? String(it.unit_price / 100000) : "",
-              installationLakhs: it.installation_charges > 0 ? String(it.installation_charges / 100000) : "",
+              installationRs: it.installation_charges > 0 ? String(it.installation_charges) : "",
               cars: it.cars !== undefined && it.cars !== null ? String(it.cars) : "",
               userEditedCars: it.cars !== undefined && it.cars !== null,
             }))
@@ -223,7 +225,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
               description: d.subject || "",
               quantity: d.quantity || 1,
               unitPriceLakhs: rawPrice > 0 ? String(rawPrice / 100000) : "",
-              installationLakhs: "",
+              installationRs: d.installation_charges > 0 ? String(d.installation_charges) : "",
               cars: "",
               userEditedCars: false,
             }
@@ -243,7 +245,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
         description: "",
         quantity: 1,
         unitPriceLakhs: "",
-        installationLakhs: "",
+        installationRs: "",
         cars: "",
         userEditedCars: false,
       }
@@ -308,14 +310,18 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
   const summary = useMemo(() => {
     let subtotalLakhs = 0;
     let totalCarsCount = 0;
+    let totalInstallationRs = 0;
 
     const computedItems = items.map((it) => {
       const q = parseInt(it.quantity) || 0;
       const rateL = parseFloat(it.unitPriceLakhs) || 0;
-      const instL = parseFloat(it.installationLakhs) || 0;
-      
-      const lineSubtotalL = (q * rateL) + (q * instL);
+      const instRs = parseFloat(it.installationRs) || 0;
+      const instTotalRs = q * instRs;
+      const instTotalLakhs = instTotalRs / 100000;
+
+      const lineSubtotalL = (q * rateL) + instTotalLakhs;
       subtotalLakhs += lineSubtotalL;
+      totalInstallationRs += instTotalRs;
 
       const prod = products.find((p) => String(p.id) === String(it.parking_product_id));
       const defaultCap = prod ? (parseInt(prod.car_capacity) || 1) * q : q;
@@ -326,6 +332,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
       return {
         ...it,
         lineSubtotalL,
+        instTotalRs,
         cars: itemCars
       };
     });
@@ -345,6 +352,8 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
     return {
       computedItems,
       subtotalLakhs,
+      totalInstallationRs,
+      totalInstallationLakhs: totalInstallationRs / 100000,
       gstLakhs,
       addChargesTotalRs,
       addChargesLakhs,
@@ -385,7 +394,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
         parking_product_id: parseInt(it.parking_product_id),
         quantity: parseInt(it.quantity) || 1,
         unit_price: (parseFloat(it.unitPriceLakhs) || 0) * 100000,
-        installation_charges: (parseFloat(it.installationLakhs) || 0) * 100000,
+        installation_charges: parseFloat(it.installationRs) || 0,
         description: it.description || "",
         cars: comp ? comp.cars : (parseInt(it.cars) || 1)
       };
@@ -707,24 +716,56 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                       </div>
                     </div>
 
-                    {/* Unit Price (Lakhs ₹) (Exact as screenshot) */}
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Unit Price (Lakhs ₹) <span className="text-red-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={item.unitPriceLakhs}
-                          onChange={(e) => handleItemChange(index, "unitPriceLakhs", e.target.value)}
-                          placeholder="e.g. 6.5"
-                          className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white pr-16"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
-                          Lakhs
-                        </span>
+                    {/* Unit Price (Lakhs ₹) & Installation Per System (Rs.) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Unit Price (Lakhs ₹) <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={item.unitPriceLakhs}
+                            onChange={(e) => handleItemChange(index, "unitPriceLakhs", e.target.value)}
+                            placeholder="e.g. 6.5"
+                            className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white pr-16"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                            Lakhs
+                          </span>
+                        </div>
+                        {parseFloat(item.unitPriceLakhs) > 0 && (
+                          <span className="text-[10px] text-slate-500 mt-1 block">
+                            = ₹{((parseFloat(item.unitPriceLakhs) || 0) * 100000).toLocaleString("en-IN")} per unit
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Installation Per System (Rs.)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={item.installationRs}
+                            onChange={(e) => handleItemChange(index, "installationRs", e.target.value)}
+                            placeholder="e.g. 25000"
+                            className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white pr-12"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                            Rs.
+                          </span>
+                        </div>
+                        {parseFloat(item.installationRs) > 0 && (
+                          <span className="text-[10px] text-slate-500 mt-1 block">
+                            Total ({item.quantity || 1} {(parseInt(item.quantity) || 1) === 1 ? "unit" : "units"}): ₹{((parseFloat(item.installationRs) || 0) * (parseInt(item.quantity) || 0)).toLocaleString("en-IN")}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -948,6 +989,12 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
 
               {/* Summary Box */}
               <div className="p-4 rounded-md border border-slate-200 bg-slate-50 space-y-2">
+                {summary.totalInstallationRs > 0 && (
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>Includes Installation Charges:</span>
+                    <span className="font-medium text-slate-700">₹{summary.totalInstallationRs.toLocaleString("en-IN")} ({fmtLakhs(summary.totalInstallationLakhs)})</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-600">Basic Subtotal:</span>
                   <span className="font-semibold text-slate-800">{fmtLakhs(summary.subtotalLakhs)}</span>

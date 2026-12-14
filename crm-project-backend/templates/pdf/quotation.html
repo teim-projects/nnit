@@ -592,10 +592,10 @@
             <table class="main-table">
                 <thead>
                     <tr>
-                        <th style="width: 28%;">Parking Solution</th>
-                        <th style="width: 12%;">No. of<br>Units/<br>Systems</th>
-                        <th style="width: 15%;">Rate per<br>Unit/ Car<br>(Rs.)</th>
-                        <th style="width: 14%;">Installation<br>Per system<br>(Rs.)</th>
+                        <th style="width: 26%;">Parking Solution</th>
+                        <th style="width: 11%;">No. of<br>Units/<br>Systems</th>
+                        <th style="width: 16%;">Rate per<br>Unit/ Car<br>(Rs.)</th>
+                        <th style="width: 16%;">Installation<br>Per system<br>(Rs.)</th>
                         <th style="width: 11%;">No. Of<br>Cars</th>
                         <th style="width: 20%;">Total Value<br>(Rs.)</th>
                     </tr>
@@ -611,7 +611,7 @@
                             <strong>Units</strong>
                         </td>
                         <td class="right-val">{{ item.unit_price_fmt }}</td>
-                        <td class="right-val">{% if item.installation and item.installation > 0 %}{{ item.installation_fmt }}{% endif %}</td>
+                        <td class="{% if item.installation and item.installation > 0 %}right-val{% else %}center-val{% endif %}">{{ item.installation_fmt }}</td>
                         <td class="center-val" style="font-weight: 500;">{{ item.cars }}</td>
                         <td class="right-val" style="font-weight: 500;">{{ item.total_fmt }}</td>
                     </tr>

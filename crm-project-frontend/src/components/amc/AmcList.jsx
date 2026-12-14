@@ -9,7 +9,9 @@ import {
   MdAssignmentInd, 
   MdClose,
   MdEmail,
-  MdHistory
+  MdHistory,
+  MdPictureAsPdf,
+  MdDownload
 } from "react-icons/md";
 import { IoLogoWhatsapp } from "react-icons/io5";
 import Swal from "sweetalert2";
@@ -236,6 +238,37 @@ export default function AmcList({ baseApi, token, filters = {} }) {
       }
     } catch (err) {
       Swal.fire({ icon: "error", title: "Error", text: err.message });
+    }
+  };
+
+  const openAmcPDF = async (amcItem, download = false) => {
+    try {
+      const authToken = getToken();
+      if (!authToken) return;
+      const url = `${baseApi}/api/amc/contracts/${amcItem.id}/pdf/${download ? "?download=1" : ""}`;
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to generate AMC PDF (${res.status})`);
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = `${(amcItem.contract_id || `AMC-${amcItem.id}`).replace(/\//g, "_")}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        window.open(objUrl, "_blank");
+      }
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    } catch (err) {
+      Swal.fire({ icon: "error", title: "PDF Error", text: err.message || "Failed to load AMC PDF" });
     }
   };
 
@@ -489,6 +522,20 @@ export default function AmcList({ baseApi, token, filters = {} }) {
                             title="Renewal History & Old AMC Versions"
                           >
                             <MdHistory size={16} />
+                          </button>
+                          <button
+                            onClick={() => openAmcPDF(item, false)}
+                            className="p-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors"
+                            title="View AMC Agreement PDF"
+                          >
+                            <MdPictureAsPdf size={16} />
+                          </button>
+                          <button
+                            onClick={() => openAmcPDF(item, true)}
+                            className="p-1.5 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition-colors"
+                            title="Download AMC Agreement PDF"
+                          >
+                            <MdDownload size={16} />
                           </button>
                           <button
                             onClick={() => setDetailContract(item)}

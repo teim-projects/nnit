@@ -617,6 +617,7 @@ def simple_quotation_detail(request, pk):
         "project_address": quotation.site_address or "",
         "quantity": first_item.quantity if first_item else 1,
         "unit_price": float(first_item.unit_price) if first_item else 0,
+        "installation_charges": items_list[0]["installation_charges"] if items_list else 0,
         "gst_percent": float(first_item.gst_percent) if first_item else 18,
         "parking_product_id": first_item.product_data.get("id") if first_item and first_item.product_data else None,
         "parking_product_name": first_item.product_data.get("name") if first_item and first_item.product_data else "",
@@ -740,9 +741,9 @@ def simple_quotation_update(request, pk):
     for item_data in raw_items:
         p_id = item_data.get("parking_product_id")
         product = ParkingProduct.objects.filter(pk=p_id).first() if p_id else None
-        qty = int(item_data.get("quantity", 1))
-        u_price = float(item_data.get("unit_price", 0))
-        inst_charges = float(item_data.get("installation_charges", 0))
+        qty = int(item_data.get("quantity") or 1)
+        u_price = float(item_data.get("unit_price") or 0)
+        inst_charges = float(item_data.get("installation_charges") or 0)
         desc = item_data.get("description") or (f"{product.product_name} ({product.category.display_name})" if product else "Parking System")
 
         custom_cars = item_data.get("cars") if item_data.get("cars") is not None else item_data.get("car_capacity")

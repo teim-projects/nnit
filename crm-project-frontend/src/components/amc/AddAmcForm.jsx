@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import ReusableForm from "../Form";
 import SearchableSelect from "../common/SearchableSelect";
+import AmcTermsSelector from "./AmcTermsSelector";
 
 const AMC_TYPE_OPTIONS = [
   { value: "comprehensive", label: "Comprehensive AMC" },
@@ -40,6 +41,13 @@ const emptyFormData = {
   default_customer_address: "",
   default_gps_location: "",
   default_work_description: "",
+  units_count: 1,
+  per_unit_rate: "",
+  gst_percent: "0",
+  gst_number: "",
+  state_code: "27",
+  sac_code: "998718",
+  site_address: "",
   status: "active",
 };
 
@@ -52,6 +60,7 @@ export default function AddAmcForm({
   token,
 }) {
   const [formData, setFormData] = useState(emptyFormData);
+  const [selectedTerms, setSelectedTerms] = useState([]);
   const [loading, setLoading] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [coordinators, setCoordinators] = useState([]);
@@ -101,6 +110,7 @@ export default function AddAmcForm({
   useEffect(() => {
     if (!amc || !open) {
       setFormData(emptyFormData);
+      setSelectedTerms([]);
       return;
     }
 
@@ -111,11 +121,22 @@ export default function AddAmcForm({
       project_name: amc.project_name || "",
       amc_type: amc.amc_type || "comprehensive",
       payment_frequency: amc.payment_frequency || "quarterly",
-      annual_value: amc.annual_value || "",
+      annual_value: amc.annual_value ?? "",
       start_date: amc.start_date || "",
       end_date: amc.end_date || "",
       support_coordinator: amc.support_coordinator || "",
       scope_of_support: amc.scope_of_support || "",
+      default_customer_contact: amc.default_customer_contact || "",
+      default_customer_address: amc.default_customer_address || "",
+      default_gps_location: amc.default_gps_location || "",
+      default_work_description: amc.default_work_description || "",
+      units_count: amc.units_count ?? 1,
+      per_unit_rate: amc.per_unit_rate ?? "",
+      gst_percent: amc.gst_percent !== undefined && amc.gst_percent !== null ? String(amc.gst_percent) : "0",
+      gst_number: amc.gst_number || "",
+      state_code: amc.state_code || "27",
+      sac_code: amc.sac_code || "998718",
+      site_address: amc.site_address || "",
       status: amc.status || "active",
     });
   }, [amc, open]);
@@ -206,6 +227,27 @@ export default function AddAmcForm({
         newFormData.default_customer_contact = matchedCust.contact_number || matchedCust.phone || matchedCust.poc_contact_number || "";
         newFormData.default_customer_address = matchedCust.address || matchedCust.site_address || "";
         newFormData.default_gps_location = matchedCust.gps_location || "";
+        if (matchedCust.site_address || matchedCust.address) {
+          newFormData.site_address = matchedCust.site_address || matchedCust.address;
+        }
+        if (matchedCust.gst) {
+          newFormData.gst_number = matchedCust.gst.toUpperCase();
+          if (/^\d{2}/.test(matchedCust.gst)) {
+            newFormData.state_code = matchedCust.gst.substring(0, 2);
+          }
+        }
+      }
+    }
+
+    // Auto-calculate annual_value when units_count or per_unit_rate changes
+    if (
+      newFormData.units_count !== formData.units_count ||
+      newFormData.per_unit_rate !== formData.per_unit_rate
+    ) {
+      const units = parseInt(newFormData.units_count, 10) || 0;
+      const rate = parseFloat(newFormData.per_unit_rate);
+      if (units > 0 && !isNaN(rate) && rate >= 0) {
+        newFormData.annual_value = (units * rate).toFixed(2);
       }
     }
 
@@ -246,7 +288,13 @@ export default function AddAmcForm({
       Swal.fire({ icon: "error", title: "Validation", text: "Product / Equipment is required" });
       return false;
     }
-    if (!formData.annual_value || isNaN(parseFloat(formData.annual_value)) || parseFloat(formData.annual_value) < 0) {
+    if (
+      formData.annual_value === "" ||
+      formData.annual_value === null ||
+      formData.annual_value === undefined ||
+      isNaN(parseFloat(formData.annual_value)) ||
+      parseFloat(formData.annual_value) < 0
+    ) {
       Swal.fire({ icon: "error", title: "Validation", text: "Please enter a valid Annual Value (₹)" });
       return false;
     }
@@ -299,8 +347,19 @@ export default function AddAmcForm({
         default_customer_address: data.default_customer_address || null,
         default_gps_location: data.default_gps_location || null,
         default_work_description: data.default_work_description || null,
+        units_count: parseInt(data.units_count, 10) || 1,
+        per_unit_rate: parseFloat(data.per_unit_rate) || 0,
+        gst_percent: parseFloat(data.gst_percent) || 0,
+        gst_number: (data.gst_number || "").trim().toUpperCase() || null,
+        state_code: (data.state_code || "").trim() || null,
+        sac_code: (data.sac_code || "").trim() || "998718",
+        site_address: (data.site_address || "").trim() || null,
         status: data.status,
       };
+
+      if (!amc && Array.isArray(selectedTerms) && selectedTerms.length > 0) {
+        payload.terms_ids = selectedTerms;
+      }
 
       const url = amc ? `${baseApi}/api/amc/contracts/${amc.id}/` : `${baseApi}/api/amc/contracts/`;
       const method = amc ? "PUT" : "POST";
@@ -449,10 +508,36 @@ export default function AddAmcForm({
     },
     {
       name: "annual_value",
-      label: "Annual Value (₹)",
+      label: "Annual Value / Sub Total (₹)",
       type: "number",
       required: true,
       placeholder: "e.g., 25000",
+      gridCols: 1,
+    },
+    {
+      name: "units_count",
+      label: "No. of Units / Cars",
+      type: "number",
+      placeholder: "e.g., 1",
+      gridCols: 1,
+    },
+    {
+      name: "per_unit_rate",
+      label: "Per Unit / Car Rate (₹)",
+      type: "number",
+      placeholder: "e.g., 6500",
+      gridCols: 1,
+    },
+    {
+      name: "gst_percent",
+      label: "GST % (0 = Nill)",
+      type: "select",
+      options: [
+        { value: "0", label: "Nill (0% / Included)" },
+        { value: "18", label: "18% Extra" },
+        { value: "12", label: "12% Extra" },
+        { value: "5", label: "5% Extra" },
+      ],
       gridCols: 1,
     },
     {
@@ -519,6 +604,50 @@ export default function AddAmcForm({
       type: "textarea",
       placeholder: "Default task instructions for field technicians...",
       gridCols: 2,
+    },
+    {
+      name: "gst_number",
+      label: "Customer GST Number (optional)",
+      type: "text",
+      placeholder: "e.g. 27AAAAA0000A1Z5",
+      gridCols: 1,
+    },
+    {
+      name: "state_code",
+      label: "State Code",
+      type: "text",
+      placeholder: "e.g. 27",
+      gridCols: 1,
+    },
+    {
+      name: "sac_code",
+      label: "SAC Code",
+      type: "text",
+      placeholder: "e.g. 998718",
+      gridCols: 1,
+    },
+    {
+      name: "site_address",
+      label: "Site Address (for AMC Agreement PDF)",
+      type: "text",
+      placeholder: "Site / Society address...",
+      gridCols: 1,
+    },
+    {
+      name: "amc_terms_selector",
+      label: "",
+      type: "component",
+      gridCols: 2,
+      component: () => (
+        <AmcTermsSelector
+          amcId={amc?.id || null}
+          amcType={formData.amc_type}
+          selectedTerms={selectedTerms}
+          setSelectedTerms={setSelectedTerms}
+          baseApi={baseApi}
+          token={token}
+        />
+      ),
     },
   ];
 

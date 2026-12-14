@@ -54,7 +54,7 @@ def send_2day_service_reminder(service):
     customer_name = getattr(customer, 'name', None) or getattr(customer, 'company_name', None) or "Valued Customer"
     customer_email = getattr(customer, 'email', None) or getattr(customer, 'secondary_email', None)
     customer_phone = getattr(customer, 'contact_number', None) or getattr(customer, 'poc_contact_number', None) or "N/A"
-    site_address = getattr(customer, 'site_address', None) or getattr(customer, 'address', None) or "Address on record"
+    site_address = getattr(service, 'site_address', None) or getattr(customer, 'site_address', None) or getattr(customer, 'address', None) or "Address on record"
     
     tech_name = technician.name if technician else "To be assigned"
     tech_email = technician.email if (technician and technician.email) else None
@@ -403,7 +403,7 @@ def send_2day_amc_visit_reminder(visit):
     customer_name = getattr(customer, 'name', None) or getattr(customer, 'company_name', None) or "Valued Customer"
     customer_email = getattr(customer, 'email', None) or getattr(customer, 'secondary_email', None)
     customer_phone = getattr(customer, 'contact_number', None) or getattr(customer, 'poc_contact_number', None) or "N/A"
-    site_address = getattr(customer, 'site_address', None) or getattr(customer, 'address', None) or "Address on record"
+    site_address = getattr(service, 'site_address', None) or getattr(customer, 'site_address', None) or getattr(customer, 'address', None) or "Address on record"
 
     techs = list(visit.technicians.all())
     if not techs and contract and contract.assigned_technician:

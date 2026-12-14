@@ -5,6 +5,7 @@ from django.utils import timezone
 from lead_management.serializers import CustomerSerializer
 from api.serializers import CustomUserDetailsSerializer
 from .models import AMCContract, AMCCycle, AMCStatus
+from .terms_models import AMCTermsMaster, AMCContractTerms, ensure_default_amc_terms
 
 User = get_user_model()
 
@@ -66,9 +67,23 @@ class AMCContractSerializer(serializers.ModelSerializer):
     )
     cycles = AMCCycleSerializer(many=True, read_only=True)
     service_requests = serializers.SerializerMethodField()
+    terms = serializers.SerializerMethodField()
+    terms_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        required=False,
+    )
     amc_type_display = serializers.CharField(source="get_amc_type_display", read_only=True)
     payment_frequency_display = serializers.CharField(source="get_payment_frequency_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    def get_terms(self, obj):
+        cache = getattr(obj, '_prefetched_objects_cache', None)
+        if cache and 'terms' in cache:
+            qs = sorted(cache['terms'], key=lambda t: t.sequence)
+        else:
+            qs = AMCContractTerms.objects.filter(amc_contract=obj).order_by('sequence')
+        return AMCContractTermsSerializer(qs, many=True).data
 
     def get_service_requests(self, obj):
         """Safely get service requests without N+1 queries when prefetched."""
@@ -88,9 +103,30 @@ class AMCContractSerializer(serializers.ModelSerializer):
         fields = "__all__"
         read_only_fields = ('id', 'contract_id', 'created_at', 'updated_at')
 
+    def _sync_contract_terms(self, amc, terms_ids):
+        if terms_ids is None:
+            return
+        AMCContractTerms.objects.filter(amc_contract=amc).delete()
+        seq = 1
+        for term_id in terms_ids:
+            try:
+                master = AMCTermsMaster.objects.get(pk=term_id, is_active=True)
+                AMCContractTerms.objects.create(
+                    amc_contract=amc,
+                    master_term=master,
+                    title=master.title,
+                    content=master.content,
+                    sequence=seq,
+                    is_customized=False,
+                )
+                seq += 1
+            except AMCTermsMaster.DoesNotExist:
+                continue
+
     @transaction.atomic
     def create(self, validated_data):
         try:
+            terms_ids = validated_data.pop("terms_ids", None)
             request = self.context.get("request")
             user = request.user if request and request.user.is_authenticated else None
             if user and "created_by" not in validated_data:
@@ -102,6 +138,26 @@ class AMCContractSerializer(serializers.ModelSerializer):
             payment_frequency = validated_data.get("payment_frequency", "quarterly")
 
             amc = AMCContract.objects.create(**validated_data)
+
+            # Attach selected terms, or defaults when terms_ids is omitted
+            if terms_ids is not None:
+                self._sync_contract_terms(amc, terms_ids)
+            else:
+                ensure_default_amc_terms()
+                default_terms = AMCTermsMaster.objects.filter(
+                    is_active=True,
+                    is_default=True,
+                    amc_type__in=["all", amc.amc_type],
+                ).order_by("sequence")
+                for idx, master in enumerate(default_terms, start=1):
+                    AMCContractTerms.objects.create(
+                        amc_contract=amc,
+                        master_term=master,
+                        title=master.title,
+                        content=master.content,
+                        sequence=idx,
+                        is_customized=False,
+                    )
 
             # Create initial Cycle #1
             if start_date and end_date:
@@ -146,9 +202,12 @@ class AMCContractSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        terms_ids = validated_data.pop("terms_ids", None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
+        if terms_ids is not None:
+            self._sync_contract_terms(instance, terms_ids)
 
         # Update active cycle if dates/annual value changed on header
         active_cycle = instance.cycles.filter(status__in=[AMCStatus.ACTIVE, AMCStatus.EXPIRING_SOON, AMCStatus.SCHEDULED]).order_by('-cycle_number').first()
@@ -257,3 +316,57 @@ class CalendarEventSerializer(serializers.Serializer):
     backgroundColor = serializers.CharField()
     borderColor = serializers.CharField()
     extendedProps = serializers.DictField()
+
+
+class AMCTermsMasterSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AMCTermsMaster
+        fields = "__all__"
+        read_only_fields = ("created_at", "updated_at", "created_by")
+
+    def create(self, validated_data):
+        request = self.context.get("request")
+        if request and request.user.is_authenticated:
+            validated_data["created_by"] = request.user
+        return super().create(validated_data)
+
+
+class AMCContractTermsSerializer(serializers.ModelSerializer):
+    master_term_title = serializers.CharField(source="master_term.title", read_only=True)
+
+    class Meta:
+        model = AMCContractTerms
+        fields = "__all__"
+        read_only_fields = ("created_at", "updated_at")
+
+
+class AMCContractTermsBulkCreateSerializer(serializers.Serializer):
+    amc_contract = serializers.IntegerField()
+    terms = serializers.ListField(
+        child=serializers.DictField(),
+        help_text="List of {master_term: id, sequence: int}",
+    )
+
+    def create(self, validated_data):
+        amc_id = validated_data["amc_contract"]
+        terms_data = validated_data["terms"]
+
+        AMCContractTerms.objects.filter(amc_contract_id=amc_id).delete()
+
+        created_terms = []
+        for idx, term_data in enumerate(terms_data, start=1):
+            master_term_id = term_data.get("master_term")
+            sequence = term_data.get("sequence") or idx
+            if master_term_id:
+                master_term = AMCTermsMaster.objects.get(pk=master_term_id)
+                ct = AMCContractTerms.objects.create(
+                    amc_contract_id=amc_id,
+                    master_term=master_term,
+                    title=master_term.title,
+                    content=master_term.content,
+                    sequence=sequence,
+                    is_customized=False,
+                )
+                created_terms.append(ct)
+
+        return created_terms

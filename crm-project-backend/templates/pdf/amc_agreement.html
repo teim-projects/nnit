@@ -1,0 +1,513 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <style>
+        @page {
+            size: A4 portrait;
+            margin-top: 52mm;
+            margin-bottom: 22mm;
+            margin-left: 16mm;
+            margin-right: 16mm;
+            @bottom-center {
+                content: counter(page);
+                font-family: "Times New Roman", DejaVu Serif, Georgia, serif;
+                font-size: 12.5px;
+                font-weight: bold;
+                color: #1e293b;
+                margin-bottom: 11mm;
+            }
+        }
+
+        @page :first {
+            @bottom-center {
+                content: "";
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: "Times New Roman", DejaVu Serif, Georgia, serif;
+            font-size: 14px;
+            color: #000;
+            background: #fff;
+            line-height: 1.5;
+        }
+
+        .fixed-header {
+            position: fixed;
+            top: -52mm;
+            left: -16mm;
+            right: -16mm;
+            width: 210mm;
+            background: #fff;
+            z-index: 1000;
+        }
+
+        .header-image img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .header-fallback {
+            width: 100%;
+            padding: 16px 24px;
+            border-bottom: 3px solid #d97706;
+            font-size: 20px;
+            font-weight: bold;
+            color: #d97706;
+            text-align: center;
+        }
+
+        .footer-strips {
+            position: fixed;
+            bottom: -22mm;
+            left: -16mm;
+            right: -16mm;
+            width: 210mm;
+            height: 10mm;
+            z-index: 1000;
+        }
+
+        .footer-orange {
+            width: 100%;
+            height: 7px;
+            background: #d97706;
+        }
+
+        .footer-blue {
+            width: 100%;
+            height: 3px;
+            background: #123b73;
+        }
+
+        .fixed-watermark {
+            position: fixed;
+            top: 32%;
+            left: 14%;
+            width: 72%;
+            opacity: 0.06;
+            z-index: -1000;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .fixed-watermark img {
+            width: 100%;
+            max-width: 480px;
+            height: auto;
+            margin: 0 auto;
+            display: block;
+        }
+
+        .ref-date-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+
+        .ref-date-table td {
+            border: none;
+            padding: 0;
+            vertical-align: middle;
+        }
+
+        .agreement-title {
+            text-align: center;
+            font-size: 20px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin: 12px 0 20px 0;
+            line-height: 1.4;
+        }
+
+        .party-block {
+            font-size: 14px;
+            line-height: 1.55;
+            margin-bottom: 10px;
+            text-align: justify;
+        }
+
+        .and-divider {
+            text-align: center;
+            font-weight: bold;
+            font-size: 14px;
+            letter-spacing: 0.8px;
+            margin: 12px 0;
+        }
+
+        .intro-line {
+            font-size: 14px;
+            margin: 16px 0 14px 0;
+            line-height: 1.52;
+            text-align: justify;
+        }
+
+        .section-heading {
+            display: table;
+            width: 100%;
+            font-size: 15px;
+            font-weight: bold;
+            margin: 16px 0 10px 0;
+            text-transform: uppercase;
+            page-break-after: avoid;
+        }
+
+        .section-roman {
+            display: table-cell;
+            width: 34px;
+            vertical-align: top;
+        }
+
+        .section-title-u {
+            display: table-cell;
+            vertical-align: top;
+            text-decoration: underline;
+        }
+
+        .equipment-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 13px;
+            margin-top: 8px;
+            background: #fff;
+        }
+
+        .equipment-table th,
+        .equipment-table td {
+            border: 1.2px solid #000;
+            padding: 8px 6px;
+            vertical-align: middle;
+            word-wrap: break-word;
+        }
+
+        .equipment-table th {
+            font-weight: bold;
+            text-align: center;
+            line-height: 1.35;
+        }
+
+        .equipment-table td.center {
+            text-align: center;
+        }
+
+        .equipment-table td.right {
+            text-align: right;
+            padding-right: 10px;
+        }
+
+        .equipment-table .summary-label {
+            text-align: right;
+            font-weight: bold;
+            padding-right: 12px;
+        }
+
+        .equipment-table .summary-val {
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .equipment-table .total-row td {
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .terms-page {
+            page-break-before: always;
+        }
+
+        .term-section {
+            margin-bottom: 16px;
+        }
+
+        .clause-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 8px;
+            page-break-inside: avoid;
+        }
+
+        .clause-table td {
+            border: none;
+            padding: 0;
+            vertical-align: top;
+        }
+
+        .clause-indent {
+            width: 34px;
+        }
+
+        .clause-label {
+            width: 28px;
+            font-weight: bold;
+            text-align: left;
+            padding-right: 4px;
+        }
+
+        .clause-body {
+            text-align: justify;
+            line-height: 1.5;
+        }
+
+        .clause-body p {
+            margin: 0 0 6px 0;
+        }
+
+        .sub-clause-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 5px 0;
+            page-break-inside: avoid;
+        }
+
+        .sub-clause-table td {
+            border: none;
+            padding: 0;
+            vertical-align: top;
+        }
+
+        .sub-indent {
+            width: 18px;
+        }
+
+        .sub-label {
+            width: 32px;
+            font-weight: bold;
+            text-align: left;
+        }
+
+        .sub-body {
+            text-align: justify;
+            line-height: 1.48;
+        }
+
+        .signatures-wrap {
+            margin-top: 32px;
+            page-break-inside: avoid;
+        }
+
+        .accepted-text {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 18px;
+            padding-left: 24px;
+        }
+
+        .sig-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+
+        .sig-table td {
+            width: 50%;
+            vertical-align: top;
+            padding: 0 24px;
+            border: none;
+        }
+
+        .sig-party {
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+            min-height: 18px;
+        }
+
+        .sig-box {
+            border: 1.2px solid #000;
+            height: 66px;
+            padding: 6px 8px;
+            position: relative;
+            margin-bottom: 8px;
+        }
+
+        .sig-box-label {
+            position: absolute;
+            bottom: 6px;
+            left: 8px;
+            right: 8px;
+            text-align: center;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .sig-date {
+            font-size: 13px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="fixed-watermark">
+        {% if base64_watermark %}
+        <img src="data:image/svg+xml;base64,{{ base64_watermark }}" alt="NNIT Watermark" />
+        {% endif %}
+    </div>
+
+    <div class="fixed-header">
+        <div class="header-image">
+            {% if base64_logo %}
+            <img src="data:image/jpeg;base64,{{ base64_logo }}" alt="NNIT Car Parking Systems Pvt. Ltd." />
+            {% else %}
+            <div class="header-fallback">NNIT CAR PARKING SYSTEMS PVT. LTD.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="footer-strips">
+        <div class="footer-orange"></div>
+        <div class="footer-blue"></div>
+    </div>
+
+    <!-- PAGE 1: AGREEMENT HEADER & I) EQUIPMENT -->
+    <div>
+        <table class="ref-date-table">
+            <tr>
+                <td style="text-align: left;"><strong>Ref no:</strong> <strong>{{ ref_no }}</strong></td>
+                <td style="text-align: right;"><strong>Date:</strong> <strong>{{ agreement_date }}</strong></td>
+            </tr>
+        </table>
+
+        <div class="agreement-title">
+            {{ agreement_title_line1 }}<br />
+            {{ agreement_title_line2 }}
+        </div>
+
+        <div class="party-block">
+            Between <strong>NNIT Car Parking Systems Pvt Ltd</strong> address: S.no 37, Ground Floor Flat No 1 Ruturanga Society,
+            Near Vitthal Mandir, Karve Nagar, Pune 411 052, (hereinafter referred to as <strong>NNIT</strong>)
+            <strong>GST NUMBER: {{ company_gst }} &nbsp; STATE CODE: {{ state_code }} &nbsp; SAC CODE: {{ sac_code }}</strong>
+        </div>
+
+        <div class="and-divider">AND</div>
+
+        <div class="party-block">
+            <strong>Customer &amp; Site Details :</strong> <strong>{{ customer_site_details }}</strong>
+            {% if customer_gst %}
+            <br /><strong>CUSTOMER GST NUMBER: {{ customer_gst }}</strong>
+            {% endif %}
+        </div>
+
+        <div class="intro-line">
+            <strong>NNIT</strong> will maintain <strong>EQUIPMENT</strong> hereinafter described, subject to and in accordance with the terms and
+            conditions thereof also hereinafter stated.
+        </div>
+
+        <div class="section-heading">
+            <span class="section-roman">I)</span>
+            <span class="section-title-u">EQUIPMENT</span>
+        </div>
+
+        <table class="equipment-table">
+            <thead>
+                <tr>
+                    <th style="width: 19%;">NNIT<br />System</th>
+                    <th style="width: 11%;">No. of<br />Units/<br />Cars</th>
+                    <th style="width: 17%;">Date of AMC<br />Commencement</th>
+                    <th style="width: 16%;">Date of AMC<br />Expire</th>
+                    <th style="width: 13%;">Per<br />Unit/Car<br />Rate</th>
+                    <th style="width: 24%;">Contract Prices Rs.<br />(For the year {{ year_range_label }}<br />{{ tax_label }})</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="center"><strong>{{ product_name }}</strong></td>
+                    <td class="center"><strong>{{ units_count }}</strong></td>
+                    <td class="center"><strong>{{ start_date_str }}</strong></td>
+                    <td class="center"><strong>{{ end_date_str }}</strong></td>
+                    <td class="center"><strong>{{ per_unit_rate_fmt }}</strong></td>
+                    <td class="center"><strong>{{ subtotal_fmt }}</strong></td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="5" class="summary-label">Sub Total</td>
+                    <td class="summary-val">{{ subtotal_fmt }}</td>
+                </tr>
+                <tr>
+                    <td colspan="5" class="summary-label">{{ gst_row_label }}</td>
+                    <td class="summary-val">{{ gst_amount_fmt }}</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="5" class="summary-label">Total Cost Rs</td>
+                    <td class="summary-val">{{ total_cost_fmt }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <!-- PAGES 2+: TERMS & CONDITIONS + SIGNATURES -->
+    <div class="terms-page">
+        {% for section in terms_sections %}
+        <div class="term-section">
+            <div class="section-heading">
+                <span class="section-roman">{{ section.roman }})</span>
+                <span class="section-title-u">{{ section.title }}</span>
+            </div>
+
+            {% for clause in section.clauses %}
+            <table class="clause-table">
+                <tr>
+                    <td class="clause-indent"></td>
+                    {% if clause.label %}
+                    <td class="clause-label">{{ clause.label }}</td>
+                    {% endif %}
+                    <td class="clause-body">
+                        {% for item in clause.items %}
+                            {% if item.type == "sub" %}
+                            <table class="sub-clause-table">
+                                <tr>
+                                    <td class="sub-indent"></td>
+                                    <td class="sub-label">{{ item.label }}</td>
+                                    <td class="sub-body">{{ item.html|safe }}</td>
+                                </tr>
+                            </table>
+                            {% elif item.type == "html" %}
+                                {{ item.html|safe }}
+                            {% else %}
+                                <p>{{ item.html|safe }}</p>
+                            {% endif %}
+                        {% endfor %}
+                    </td>
+                </tr>
+            </table>
+            {% endfor %}
+        </div>
+        {% endfor %}
+
+        <div class="signatures-wrap">
+            <div class="accepted-text">Accepted for and on behalf of</div>
+            <table class="sig-table">
+                <tr>
+                    <td>
+                        <div class="sig-party">{{ customer_signatory_name }}</div>
+                        <div class="sig-box">
+                            <div class="sig-box-label">(AUTHORIZED SIGNATORY)</div>
+                        </div>
+                        <div class="sig-date">Date: {{ agreement_date }}</div>
+                    </td>
+                    <td>
+                        <div class="sig-party">NNIT CAR PARKING SYSTEMS</div>
+                        <div class="sig-box">
+                            <div class="sig-box-label">(AUTHORIZED SIGNATORY)</div>
+                        </div>
+                        <div class="sig-date">Date: {{ agreement_date }}</div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+    </div>
+
+</body>
+</html>
