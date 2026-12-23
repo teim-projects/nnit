@@ -19,6 +19,11 @@ class CpaasConfig(models.Model):
     default_dni = models.CharField(max_length=50, blank=True, default="")
     default_flow_id = models.CharField(max_length=100, blank=True, default="")
     default_pingback_url = models.URLField(max_length=500, blank=True, default="")
+    ctc_agent_numbers = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Configured agent numbers allowed as Click-to-Call A-Party.",
+    )
 
     # Per-module credentials (falls back to environment variables if empty)
     ctc_username = models.CharField(max_length=100, blank=True, default="")
@@ -76,6 +81,20 @@ class CpaasConfig(models.Model):
             mock_mode=os.getenv("CPAAS_MOCK_MODE", "false").lower() == "true",
             verify_ssl=os.getenv("CPAAS_VERIFY_SSL", "true").lower() == "true",
         )
+
+    def get_agent_numbers(self):
+        """Return cleaned unique list of configured CTC agent numbers."""
+        raw = self.ctc_agent_numbers or []
+        if isinstance(raw, str):
+            raw = [part.strip() for part in raw.split(",")]
+        result = []
+        seen = set()
+        for item in raw:
+            num = str(item or "").strip().replace(" ", "")
+            if num and num not in seen:
+                seen.add(num)
+                result.append(num)
+        return result
 
     def get_credentials(self, service: str, dni_override: str = ""):
         """Resolve (username, password, dni) from DB config or env fallbacks."""

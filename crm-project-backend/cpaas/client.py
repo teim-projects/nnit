@@ -20,10 +20,6 @@ class CpaasClientError(Exception):
 
 AUTH_ENDPOINTS = {
     "ctc": "/clicktocall/AuthToken",
-    "obd": "/obdcampaignapi/AuthToken",
-    "schema": "/flowschema/AuthToken",
-    "report": "/pullcalldetails/authenticatepullreport",
-    "streaming": "/streamingapi/RequestToken",
 }
 
 SENSITIVE_KEYS = {"password", "idtoken", "token", "authorization"}
@@ -130,31 +126,10 @@ class CpaasClient:
         payload = payload or {}
         params = params or {}
 
-        if endpoint == AUTH_ENDPOINTS["ctc"] or endpoint == AUTH_ENDPOINTS["obd"]:
+        if endpoint == AUTH_ENDPOINTS["ctc"]:
             return 200, {
                 "idToken": f"mock-jwt-{service}-{uuid.uuid4().hex[:12]}",
                 "expiresIn": 86400,
-                "mock": True,
-            }
-        if endpoint == AUTH_ENDPOINTS["schema"]:
-            return 200, {
-                "Idtoken": f"mock-jwt-schema-{uuid.uuid4().hex[:12]}",
-                "expiresIn": "86400",
-                "mock": True,
-            }
-        if endpoint == AUTH_ENDPOINTS["report"]:
-            return 200, {
-                "idToken": f"mock-jwt-report-{uuid.uuid4().hex[:12]}",
-                "expiresIn": 86400,
-                "circle": "AP",
-                "mock": True,
-            }
-        if endpoint == AUTH_ENDPOINTS["streaming"]:
-            return 200, {
-                "status": "success",
-                "code": 200,
-                "message": "Authentication successful",
-                "data": {"token": f"mock-jwt-streaming-{uuid.uuid4().hex[:12]}"},
                 "mock": True,
             }
 
@@ -181,136 +156,6 @@ class CpaasClient:
             return 200, {"status": 1, "message": "Conference added", "mock": True}
         if endpoint == "/clicktocall/CallDisconnection":
             return 200, {"status": 1, "message": "Call Disconnected", "mock": True}
-
-        # OBD endpoints
-        if endpoint == "/obdcampaignapi/createCampaign":
-            return 200, {
-                "status": 1,
-                "campainKey": f"MOCK_{uuid.uuid4().hex[:14]}==",
-                "campaign_Ref_ID": int(str(uuid.uuid4().int)[:6]),
-                "mock": True,
-            }
-        if endpoint == "/obdcampaignapi/createOBDCampaign":
-            return 200, {
-                "status": "success",
-                "campaign_ID": f"MOCK_{uuid.uuid4().hex[:16]}%3D%3D",
-                "campaign_Ref_ID": int(str(uuid.uuid4().int)[:5]),
-                "mock": True,
-            }
-        if endpoint == "/obdcampaignapi/getsampleBaseHeads":
-            return 200, {"status": "success", "variables": ["msisdn", "name"], "mock": True}
-        if endpoint == "/obdcampaignapi/campaignBaseLoad":
-            return 200, {"data": {"rowsAffected": "1"}, "mock": True}
-        if endpoint == "/obdcampaignapi/APICampaignBaseLoad":
-            return 200, {"data": {"status": "success"}, "mock": True}
-        if endpoint == "/obdcampaignapi/getActiveDNIList":
-            dni = self.config.default_dni or "9800000010"
-            return 200, {"dniList": [dni], "mock": True}
-        if endpoint == "/obdcampaignapi/campaignstatus":
-            return 200, {
-                "data": {
-                    "campaignName": f"Campaign {payload.get('campaign_ID', '')}",
-                    "campaignType": "OBD Campaign (Simulated)",
-                    "currentStatus": "Campaign Active",
-                    "baseDetails": {"total": 0, "dialed": 0},
-                    "retryInterval": "Minutes",
-                    "retryWithin": 1,
-                    "retryAttempts": 1,
-                    "campaignCreatedTime": timezone.now().strftime("%d-%m-%Y %H:%M:%S"),
-                    "campaignWindow": "09:00:00 - 21:00:00",
-                    "campaignEndDate": timezone.now().strftime("%d-%m-%Y"),
-                    "deletedBy": None,
-                    "deletedOn": None,
-                },
-                "mock": True,
-            }
-        if endpoint in (
-            "/obdcampaignapi/staticCampaignDataIngestion",
-            "/obdcampaignapi/loadStaticOBDCampaignBaseEncrypted",
-            "/obdcampaignapi/voiceUploadDynamic",
-        ):
-            return 200, {"data": {"status": "success"}, "mock": True}
-        if endpoint in (
-            "/obdcampaignapi/dynamicCampaignDataIngestion",
-            "/obdcampaignapi/loadDynamicOBDCampaignBaseEncrypted",
-        ):
-            records = payload.get("Records") or []
-            return 200, {"data": {"rowsAffected": len(records) if isinstance(records, list) else 1}, "mock": True}
-        if endpoint == "/obdcampaignapi/instantobdCampaignDataIngestion":
-            records = payload.get("Records") or []
-            msisdns = [r.get("msisdn") for r in records if isinstance(r, dict) and r.get("msisdn")]
-            return 200, {
-                "success": True,
-                "statusCode": 200,
-                "message": "All Instant OBD records were successfully processed.",
-                "data": {
-                    "rowsAffected": len(records),
-                    "successMsisdns": msisdns,
-                    "failedMsisdns": [],
-                },
-                "mock": True,
-            }
-        if endpoint == "/obdcampaignapi/ModifyCampaign":
-            return 200, {"data": {"status": "success"}, "mock": True}
-        if endpoint == "/obdcampaignapi/StartorStop":
-            return 200, {"status": 1, "message": "success", "mock": True}
-
-        # Schema endpoints
-        if endpoint == "/flowschema/schemadata":
-            return 200, {"schemadata": {"status": 1, "data": []}, "mock": True}
-        if endpoint == "/flowschema/loadschemavariables":
-            rows = payload.get("data") or []
-            return 200, {"data": {"rowsAffected": len(rows) if isinstance(rows, list) else 1}, "mock": True}
-
-        # Pull Report endpoints
-        if endpoint in ("/pullcalldetails/pullreport", "/pullcalldetails/pullreportbytimestamp"):
-            return 200, {
-                "report": [
-                    {
-                        "dni": payload.get("dni", self.config.default_dni or "9700000042"),
-                        "calltype": payload.get("calltype", "1"),
-                        "call_id": payload.get("call_id") or "26988056",
-                        "status": "ANSWERED (Mock)",
-                        "duration": 42,
-                    }
-                ],
-                "mock": True,
-            }
-
-        # Streaming endpoints
-        if endpoint == "/streamingapi/Start_Streaming":
-            return 200, {
-                "success": "true",
-                "statusCode": 201,
-                "message": f"Streaming started successfully for DNI: {payload.get('dni', '')} and Call ID: {payload.get('call_id', '')}",
-                "data": {"configurationDetails": payload.get("streaming", {})},
-                "mock": True,
-            }
-        if endpoint == "/streamingapi/Stop_Streaming":
-            return 200, {
-                "statusCode": 200,
-                "status": 1,
-                "message": f"stream stopped successfully against room id {payload.get('roomid', '')}",
-                "timestamp": timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "mock": True,
-            }
-        if endpoint == "/streamingapi/c2cStreamingSettings":
-            return 200, {
-                "status": 200,
-                "message": "The stream configuration was set successfully.",
-                "data": {"status": 1, "streamingtype": "websocket", "mode": "Background"},
-                "timestamp": timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "mock": True,
-            }
-        if endpoint == "/streamingapi/c2cStreamingControl":
-            action_val = payload.get("Action", payload.get("action", 1))
-            verb = "started" if str(action_val) == "1" else "stopped"
-            return 200, {
-                "status": 200,
-                "message": f"The stream was {verb} successfully.",
-                "timestamp": timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "mock": True,
-            }
 
         return 200, {"status": "ok", "mock": True}
 
