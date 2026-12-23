@@ -1,74 +1,7 @@
 import { Suspense, lazy, useState, useEffect, useMemo, useCallback } from "react";
 import Base from "../components/Base";
-import SearchableSelect from "../components/common/SearchableSelect";
+import ServiceCallForm from "../components/services/ServiceCallForm";
 import { openServicePdf } from "../utils/servicePdfGenerator";
-import { validateGSTNumber, getStateCodeFromGST } from "../utils/gstValidation";
-
-const INDIAN_STATE_CODES = [
-  { name: "Jammu and Kashmir", code: "01" },
-  { name: "Himachal Pradesh", code: "02" },
-  { name: "Punjab", code: "03" },
-  { name: "Chandigarh", code: "04" },
-  { name: "Uttarakhand", code: "05" },
-  { name: "Haryana", code: "06" },
-  { name: "Delhi", code: "07" },
-  { name: "Rajasthan", code: "08" },
-  { name: "Uttar Pradesh", code: "09" },
-  { name: "Bihar", code: "10" },
-  { name: "Sikkim", code: "11" },
-  { name: "Arunachal Pradesh", code: "12" },
-  { name: "Nagaland", code: "13" },
-  { name: "Manipur", code: "14" },
-  { name: "Mizoram", code: "15" },
-  { name: "Tripura", code: "16" },
-  { name: "Meghalaya", code: "17" },
-  { name: "Assam", code: "18" },
-  { name: "West Bengal", code: "19" },
-  { name: "Jharkhand", code: "20" },
-  { name: "Odisha", code: "21" },
-  { name: "Chhattisgarh", code: "22" },
-  { name: "Madhya Pradesh", code: "23" },
-  { name: "Gujarat", code: "24" },
-  { name: "Dadra and Nagar Haveli and Daman and Diu", code: "26" },
-  { name: "Maharashtra", code: "27" },
-  { name: "Karnataka", code: "29" },
-  { name: "Goa", code: "30" },
-  { name: "Lakshadweep", code: "31" },
-  { name: "Kerala", code: "32" },
-  { name: "Tamil Nadu", code: "33" },
-  { name: "Puducherry", code: "34" },
-  { name: "Andaman and Nicobar Islands", code: "35" },
-  { name: "Telangana", code: "36" },
-  { name: "Andhra Pradesh", code: "37" },
-  { name: "Ladakh", code: "38" },
-];
-
-const getStateCodeByStateName = (stateName) => {
-  if (!stateName) return "";
-  const normalized = stateName.trim().toLowerCase();
-  const match = INDIAN_STATE_CODES.find((s) => s.name.toLowerCase() === normalized);
-  return match ? match.code : "";
-};
-
-const getEmptyServiceForm = () => ({
-  service_type: "warranty",
-  customer: "",
-  product_name: "",
-  title: "",
-  description: "",
-  priority: "medium",
-  scheduled_date: new Date().toISOString().split("T")[0],
-  service_cost: "0.00",
-  assigned_technician: "",
-  gst_number: "",
-  state_code: "",
-  sac_code: "",
-  site_name: "",
-  site_address: "",
-  site_city: "",
-  site_state: "",
-  site_pincode: "",
-});
 
 const ContractDetailModal = lazy(() => import("../components/amc/ContractDetailModal"));
 import {
@@ -105,7 +38,6 @@ export default function ServicePage() {
   const [services, setServices] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [customers, setCustomers] = useState([]);
-  const [productList, setProductList] = useState([]);
   const [amcContracts, setAmcContracts] = useState([]);
 
   const [loading, setLoading] = useState(false);
@@ -117,7 +49,6 @@ export default function ServicePage() {
   // Create / Edit Modal state
   const [showModal, setShowModal] = useState(false);
   const [editingService, setEditingService] = useState(null);
-  const [formData, setFormData] = useState(getEmptyServiceForm);
 
   // Assign Technician Modal state
   const [assignModalService, setAssignModalService] = useState(null);
@@ -208,20 +139,7 @@ export default function ServicePage() {
         console.warn("Primary customer lookup failed", e);
       }
 
-      // 3. Fetch Initial Products Lookup (capped at 100)
-      try {
-        const prodLookupRes = await fetch(`${baseApi}/api/services/service-requests/products-lookup/?limit=100`, {
-          headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
-        });
-        if (prodLookupRes.ok) {
-          const data = await prodLookupRes.json();
-          setProductList(Array.isArray(data) ? data : data.results || []);
-        }
-      } catch (e) {
-        console.warn("Primary product lookup failed", e);
-      }
-
-      // 4. Fetch Initial Active AMC Contracts (capped at 50)
+      // 3. Fetch Initial Active AMC Contracts (capped at 50)
       try {
         const amcRes = await fetch(`${baseApi}/api/amc/contracts/?limit=50`, {
           headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
@@ -273,23 +191,6 @@ export default function ServicePage() {
     }));
   }, [baseApi, token]);
 
-  const loadProductOptions = useCallback(async (searchText, { signal } = {}) => {
-    const qs = new URLSearchParams({ limit: "50" });
-    if (searchText) qs.set("search", searchText);
-    const res = await fetch(`${baseApi}/api/services/service-requests/products-lookup/?${qs.toString()}`, {
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      signal,
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const list = Array.isArray(data) ? data : data.results || [];
-    return list.map((p) => ({
-      value: p.name || p.display_name,
-      label: `${p.name || p.display_name}${p.code ? ` (${p.code})` : ""}`,
-      raw: p,
-    }));
-  }, [baseApi, token]);
-
   useEffect(() => {
     fetchServices();
   }, [search, statusFilter, priorityFilter, serviceTypeFilter]);
@@ -300,116 +201,12 @@ export default function ServicePage() {
 
   const handleOpenAdd = () => {
     setEditingService(null);
-    setFormData(getEmptyServiceForm());
     setShowModal(true);
   };
 
   const handleOpenEdit = (srv) => {
     setEditingService(srv);
-    setFormData({
-      service_type: srv.service_type || "warranty",
-      amc_contract: srv.amc_contract || "",
-      customer: srv.customer || "",
-      product_name: srv.product_name || "",
-      title: srv.title || "",
-      description: srv.description || "",
-      priority: srv.priority || "medium",
-      scheduled_date: srv.scheduled_date || "",
-      service_cost: srv.service_cost || "0.00",
-      assigned_technician: srv.assigned_technician || "",
-      gst_number: srv.gst_number || "",
-      state_code: srv.state_code || "",
-      sac_code: srv.sac_code || "",
-      site_name: srv.site_name || "",
-      site_address: srv.site_address || "",
-      site_city: srv.site_city || "",
-      site_state: srv.site_state || "",
-      site_pincode: srv.site_pincode || "",
-    });
     setShowModal(true);
-  };
-
-  const handleFormSubmit = async (e) => {
-    e.preventDefault();
-    if (!formData.customer) {
-      Swal.fire({ icon: "warning", title: "Select Customer", text: "Please select a Customer for the Service Call." });
-      return;
-    }
-
-    if (!formData.title.trim()) {
-      Swal.fire({ icon: "warning", title: "Missing Title", text: "Please enter Service Title / Subject." });
-      return;
-    }
-
-    const trimmedGst = (formData.gst_number || "").trim().toUpperCase();
-    if (trimmedGst) {
-      const gstCheck = validateGSTNumber(trimmedGst);
-      if (!gstCheck.isValid) {
-        Swal.fire({ icon: "warning", title: "Invalid GST Number", text: gstCheck.error });
-        return;
-      }
-    }
-
-    const trimmedPincode = (formData.site_pincode || "").trim();
-    if (trimmedPincode && !/^\d{6}$/.test(trimmedPincode)) {
-      Swal.fire({ icon: "warning", title: "Invalid Site Pincode", text: "Site Pincode must be exactly 6 digits." });
-      return;
-    }
-
-    const payload = {
-      service_type: formData.service_type || "warranty",
-      ...(formData.amc_contract ? { amc_contract: parseInt(formData.amc_contract, 10) } : {}),
-      customer: formData.customer,
-      product_name: formData.product_name.trim() || null,
-      title: formData.title.trim(),
-      description: formData.description.trim() || null,
-      priority: formData.priority,
-      scheduled_date: formData.scheduled_date || null,
-      service_cost: parseFloat(formData.service_cost) || 0.00,
-      assigned_technician: formData.assigned_technician ? parseInt(formData.assigned_technician, 10) : null,
-      gst_number: trimmedGst || null,
-      state_code: (formData.state_code || "").trim() || null,
-      sac_code: (formData.sac_code || "").trim() || null,
-      site_name: (formData.site_name || "").trim() || null,
-      site_address: (formData.site_address || "").trim() || null,
-      site_city: (formData.site_city || "").trim() || null,
-      site_state: (formData.site_state || "").trim() || null,
-      site_pincode: trimmedPincode || null,
-    };
-
-    try {
-      const url = editingService
-        ? `${baseApi}/api/services/service-requests/${editingService.id}/`
-        : `${baseApi}/api/services/service-requests/`;
-      const method = editingService ? "PUT" : "POST";
-
-      const res = await fetch(url, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
-        Swal.fire({
-          icon: "success",
-          title: "Success",
-          text: editingService ? "Service Call updated" : "Service Call created successfully",
-          timer: 1500,
-          showConfirmButton: false
-        });
-        setShowModal(false);
-        fetchServices();
-      } else {
-        const errData = await res.json();
-        throw new Error(errData.detail || JSON.stringify(errData));
-      }
-    } catch (err) {
-      console.error(err);
-      Swal.fire({ icon: "error", title: "Submission Failed", text: err.message });
-    }
   };
 
   const handleDelete = async (id) => {
@@ -949,436 +746,22 @@ export default function ServicePage() {
         </div>
 
         {/* Modal: Create / Edit Service Call */}
-        {showModal && (
-          <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn">
-              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                  <MdMiscellaneousServices className="text-indigo-600" />
-                  {editingService ? "Edit Service Call" : "Create New Service Call"}
-                </h3>
-                <button
-                  onClick={() => setShowModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                >
-                  <MdClose className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleFormSubmit} className="p-6 overflow-y-auto space-y-4 flex-1">
-                {/* Service Type Selection */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Service Type *
-                  </label>
-                  <select
-                    value={formData.service_type}
-                    onChange={(e) => {
-                      const typeVal = e.target.value;
-                      setFormData(prev => ({
-                        ...prev,
-                        service_type: typeVal,
-                        service_cost: (typeVal === "warranty" || typeVal === "amc") ? "0.00" : prev.service_cost
-                      }));
-                    }}
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white font-bold text-slate-800"
-                  >
-                    <option value="warranty">🛡️ Warranty Service (1 Year Free Quarterly Warranty)</option>
-                    <option value="amc">⚙️ AMC Service (Annual Maintenance Contract)</option>
-                    <option value="normal">💳 Normal / Paid Service (Chargeable Call)</option>
-                  </select>
-
-                  {formData.service_type === "warranty" && (
-                    <div className="mt-2.5 p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-lg flex items-center gap-2">
-                      <span className="font-bold">✨ 1 Year Free Warranty:</span>
-                      <span>Quarterly service for 1 year - 100% Free of charge for customer (Service Cost: ₹0.00).</span>
-                    </div>
-                  )}
-
-                  {formData.service_type === "amc" && (
-                    <div className="mt-2.5 p-2.5 bg-blue-50 border border-blue-200 text-blue-800 text-xs rounded-lg flex items-center gap-2">
-                      <span className="font-bold">⚙️ AMC Service Call:</span>
-                      <span>Covered under active AMC Contract. Select contract below to auto-fill details.</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* AMC Contract Link & Auto-fill */}
-                <div className="bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200">
-                  <label className="block text-xs font-bold text-indigo-900 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-                    <span>⚙️ Link AMC Contract (Auto-fills Customer, Product & Details)</span>
-                    <span className="text-[10px] text-indigo-600 font-semibold">Auto-Sync</span>
-                  </label>
-                  <SearchableSelect
-                    value={formData.amc_contract ? String(formData.amc_contract) : ""}
-                    loadOptions={loadAmcContractOptions}
-                    loadOnMount={false}
-                    placeholder="-- Search Active AMC Contract to Auto-fill --"
-                    onChange={(amcId, opt) => {
-                      const selectedAMC = opt?.raw || amcContracts.find((a) => String(a.id) === String(amcId));
-                      if (selectedAMC) {
-                        const cust = selectedAMC.customer_details || {};
-                        const amcGst = (cust.gst || "").toUpperCase();
-                        const amcSiteState = cust.site_state || cust.state || "";
-                        const amcStateCode =
-                          (amcGst.length >= 2 && /^\d{2}/.test(amcGst) ? amcGst.substring(0, 2) : "") ||
-                          getStateCodeByStateName(amcSiteState);
-                        setFormData(prev => ({
-                          ...prev,
-                          amc_contract: amcId,
-                          service_type: "amc",
-                          customer: selectedAMC.customer?.id || selectedAMC.customer || prev.customer,
-                          product_name: selectedAMC.product || prev.product_name,
-                          assigned_technician: selectedAMC.assigned_technician?.id || selectedAMC.assigned_technician || prev.assigned_technician,
-                          description: selectedAMC.default_work_description || selectedAMC.scope_of_support || prev.description,
-                          service_cost: selectedAMC.annual_value ? String(selectedAMC.annual_value) : prev.service_cost,
-                          gst_number: prev.gst_number || amcGst,
-                          state_code: prev.state_code || amcStateCode,
-                          site_name: prev.site_name || selectedAMC.project_name || "",
-                          site_address: prev.site_address || selectedAMC.default_customer_address || cust.site_address || cust.address || "",
-                          site_city: prev.site_city || cust.site_city || cust.city || "",
-                          site_state: prev.site_state || amcSiteState,
-                          site_pincode: prev.site_pincode || cust.site_pin_code || cust.pin_code || "",
-                        }));
-                      } else {
-                        setFormData(prev => ({ ...prev, amc_contract: amcId || "" }));
-                      }
-                    }}
-                  />
-                </div>
-
-                {/* Customer Dropdown */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Customer *
-                  </label>
-                  <SearchableSelect
-                    required
-                    value={formData.customer ? String(formData.customer) : ""}
-                    selectedLabel={
-                      (() => {
-                        const matched = customers.find((c) => String(c.id) === String(formData.customer));
-                        if (matched) return `${matched.name || matched.poc_name || `Customer #${matched.id}`}${matched.contact_number ? ` (${matched.contact_number})` : ""}`;
-                        if (editingService?.customer_details) return editingService.customer_details.name || `Customer #${formData.customer}`;
-                        return formData.customer ? `Customer #${formData.customer}` : "";
-                      })()
-                    }
-                    loadOptions={loadCustomerOptions}
-                    loadOnMount={false}
-                    placeholder="-- Search Customer by Name or Phone --"
-                    onChange={(custId, opt) => {
-                      const cust = opt?.raw || customers.find((c) => String(c.id) === String(custId));
-                      if (cust) {
-                        const custGst = (cust.gst || "").toUpperCase();
-                        const custSiteState = cust.site_state || cust.state || "";
-                        const custStateCode =
-                          (custGst.length >= 2 && /^\d{2}/.test(custGst) ? custGst.substring(0, 2) : "") ||
-                          getStateCodeByStateName(custSiteState);
-                        setFormData((prev) => ({
-                          ...prev,
-                          customer: custId,
-                          gst_number: prev.gst_number || custGst,
-                          state_code: prev.state_code || custStateCode,
-                          site_address: prev.site_address || cust.site_address || cust.address || "",
-                          site_city: prev.site_city || cust.site_city || cust.city || "",
-                          site_state: prev.site_state || custSiteState,
-                          site_pincode: prev.site_pincode || cust.site_pin_code || cust.pin_code || "",
-                        }));
-                      } else {
-                        setFormData((prev) => ({ ...prev, customer: custId || "" }));
-                      }
-                    }}
-                  />
-                </div>
-
-                {/* Product / Equipment Selection */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-                    <span>Product / Equipment Serviced</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Search product or type custom below</span>
-                  </label>
-                  <div className="space-y-2">
-                    <SearchableSelect
-                      value={formData.product_name || ""}
-                      selectedLabel={formData.product_name || ""}
-                      loadOptions={loadProductOptions}
-                      loadOnMount={false}
-                      placeholder="-- Search Product from Master / Type Custom below --"
-                      onChange={(prodName) => setFormData({ ...formData, product_name: prodName || "" })}
-                    />
-                    <input
-                      type="text"
-                      placeholder="Or enter custom product name (e.g. Stacker Parking / VRF AC System)..."
-                      value={formData.product_name}
-                      onChange={(e) => setFormData({ ...formData, product_name: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {/* Title & Priority */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Service Title / Problem Subject *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Quarterly AC Filter Cleaning / Compressor Repair"
-                      value={formData.title}
-                      onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Priority *
-                    </label>
-                    <select
-                      value={formData.priority}
-                      onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Scheduled Date & Cost */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Scheduled Service Date
-                    </label>
-                    <input
-                      type="date"
-                      value={formData.scheduled_date}
-                      onChange={(e) => setFormData({ ...formData, scheduled_date: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Service Cost (₹)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={formData.service_cost}
-                      onChange={(e) => setFormData({ ...formData, service_cost: e.target.value })}
-                      className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
-                    />
-                  </div>
-                </div>
-
-                {/* Technician Assignment Option */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Assign Field Technician (Optional)
-                  </label>
-                  <select
-                    value={formData.assigned_technician}
-                    onChange={(e) => setFormData({ ...formData, assigned_technician: e.target.value })}
-                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                  >
-                    <option value="">-- Unassigned (Assign Later) --</option>
-                    {technicians.map((tech) => (
-                      <option key={tech.id} value={tech.id}>
-                        {tech.name} ({tech.specialization}) - {tech.phone}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* GST, State Code & SAC Code */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
-                  <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Tax &amp; Billing Details
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        GST Number
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={15}
-                        placeholder="e.g. 27AAAAA0000A1Z5"
-                        value={formData.gst_number}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15);
-                          const extractedStateCode = getStateCodeFromGST(val);
-                          setFormData((prev) => ({
-                            ...prev,
-                            gst_number: val,
-                            state_code:
-                              extractedStateCode && /^\d{2}$/.test(extractedStateCode) && (!prev.state_code || prev.state_code === getStateCodeFromGST(prev.gst_number))
-                                ? extractedStateCode
-                                : prev.state_code,
-                          }));
-                        }}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white uppercase"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        State Code
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={10}
-                        placeholder="e.g. 27"
-                        value={formData.state_code}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, state_code: e.target.value.replace(/[^0-9A-Za-z]/g, "").toUpperCase() }))}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        SAC Code
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={20}
-                        placeholder="e.g. 998719"
-                        value={formData.sac_code}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, sac_code: e.target.value.replace(/\s/g, "").toUpperCase() }))}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Site Details */}
-                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
-                  <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Site Details
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Site / Project Name
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Skyline Residency / Tower A Parking"
-                      value={formData.site_name}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, site_name: e.target.value }))}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Site Address
-                    </label>
-                    <textarea
-                      rows="2"
-                      placeholder="Enter site address / location..."
-                      value={formData.site_address}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, site_address: e.target.value }))}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white resize-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Site City
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Pune"
-                        value={formData.site_city}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, site_city: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Site State
-                      </label>
-                      <input
-                        type="text"
-                        list="service-indian-states"
-                        placeholder="e.g. Maharashtra"
-                        value={formData.site_state}
-                        onChange={(e) => {
-                          const stateVal = e.target.value;
-                          const matchedCode = getStateCodeByStateName(stateVal);
-                          setFormData((prev) => ({
-                            ...prev,
-                            site_state: stateVal,
-                            state_code: matchedCode && !prev.state_code ? matchedCode : prev.state_code,
-                          }));
-                        }}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                      />
-                      <datalist id="service-indian-states">
-                        {INDIAN_STATE_CODES.map((st) => (
-                          <option key={st.code} value={st.name} />
-                        ))}
-                      </datalist>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Site Pincode
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder="e.g. 411001"
-                        value={formData.site_pincode}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, site_pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Description & Customer Complaints / Instructions
-                  </label>
-                  <textarea
-                    rows="3"
-                    placeholder="Enter detailed service description or requirements..."
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    className="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm resize-none"
-                  />
-                </div>
-
-                <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setShowModal(false)}
-                    className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-sm font-medium transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition"
-                  >
-                    {editingService ? "Save Changes" : "Create Service Call"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+        <ServiceCallForm
+          open={showModal}
+          onClose={() => {
+            setShowModal(false);
+            setEditingService(null);
+          }}
+          onSuccess={fetchServices}
+          baseApi={baseApi}
+          token={token}
+          service={editingService}
+          technicians={technicians}
+          customers={customers}
+          amcContracts={amcContracts}
+          loadAmcContractOptions={loadAmcContractOptions}
+          loadCustomerOptions={loadCustomerOptions}
+        />
 
         {/* Modal: Quick Assign Technician */}
         {assignModalService && (

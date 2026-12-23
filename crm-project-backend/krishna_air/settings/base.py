@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     'amc',
     'parking_products',
     'service_management',
+    'cpaas',
 ] 
 
 SITE_ID = 1

@@ -38,6 +38,7 @@ const TemplateManagement   = lazy(() => import("./pages/TemplateManagement"));
 const TechnicianWorkList   = lazy(() => import("./pages/TechnicianWorkList"));
 const CompletedWorkList    = lazy(() => import("./pages/CompletedWorkList"));
 const TechnicianDashboard  = lazy(() => import("./pages/TechnicianDashboard"));
+const CpaasConsole         = lazy(() => import("./pages/CpaasConsole"));
 
 // ── Inventory ERP Module Pages ──
 const InventoryDashboard            = lazy(() => import("./pages/inventory/InventoryDashboard"));
@@ -173,6 +174,7 @@ function AppRoutes() {
         <Route path="/design-drawings" element={<ProtectedRoute isLoggedIn={isLoggedIn}><DesignManagement /></ProtectedRoute>} />
         <Route path="/designer-queue" element={<ProtectedRoute isLoggedIn={isLoggedIn}><DesignerQueue /></ProtectedRoute>} />
         <Route path="/templates" element={<ProtectedRoute isLoggedIn={isLoggedIn}><TemplateManagement /></ProtectedRoute>} />
+        <Route path="/cpaas" element={<ProtectedRoute isLoggedIn={isLoggedIn}><CpaasConsole /></ProtectedRoute>} />
 
         {/* ── Inventory ERP Module Routes ── */}
         <Route path="/inventory-intelligence" element={<ProtectedRoute isLoggedIn={isLoggedIn}><InventoryIntelligenceDashboard /></ProtectedRoute>} />

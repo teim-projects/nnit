@@ -52,6 +52,7 @@ urlpatterns = [
     path('services/', include('service_management.urls')),
     path('api/inventory/', include('inventory.urls')),
     path('inventory/', include('inventory.urls')),
+    path('api/cpaas/', include('cpaas.urls')),
 ]
 
 if settings.DEBUG:

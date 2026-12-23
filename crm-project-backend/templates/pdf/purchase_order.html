@@ -1,363 +1,996 @@
-{% load static %}
-{% load humanize %}
 <!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Purchase Order - {{ po_number }}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
 
-    <style>
-      body {
-        font-family: Arial, sans-serif;
-        font-size: 12px;
-        margin: 0;
-        padding: 0;
-      }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-      .page-border {
-        border: 1px solid #000;
-        padding: 10px;
-        min-height: 1050px;
-      }
+    body {
+      font-family: "DejaVu Sans", Arial, Helvetica, sans-serif;
+      font-size: 8pt;
+      color: #1e293b;
+      background: #f4f6f9;
+      line-height: 1.38;
+    }
 
-      /* HEADER */
-      .company-header {
-        width: 100%;
-        margin: 0;
-        padding: 0;
-        position: relative;
-        display: flex;
-        align-items: center;
-      }
+    /* ── Official NNIT Letterhead ── */
+    .letterhead-wrap {
+      width: 100%;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+    }
 
-      .company-header img {
-        width: 110px;
-        height: auto;
-        display: block;
-        margin: 0;
-        padding: 0;
-      }
+    .letterhead-wrap img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
 
-      /* PO TITLE */
-      .po-title {
-        position: absolute;
-        margin-top: 35px;
-        left: 50%;
-        transform: translateX(-50%);
-        font-weight: bold;
-        font-size: 16px;
-        text-align: center;
-      }
+    .canvas {
+      padding: 5.5mm 9mm 14mm 9mm;
+    }
 
-      /* INFO TABLE */
-      .info-table {
-        width: 100%;
-        margin-top: 20px;
-        border-collapse: collapse;
-      }
+    /* ── Modern Rounded Title Hero Strip ── */
+    .title-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-left: 5px solid #ef6716;
+      border-radius: 10px;
+      padding: 9px 14px;
+      margin-bottom: 8px;
+    }
 
-      .info-table td {
-        border: 1px solid #000;
-        padding: 4px;
-        vertical-align: top;
-      }
+    .title-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
 
-      /* ITEM TABLE */
+    .doc-heading {
+      font-size: 16pt;
+      font-weight: bold;
+      color: #0b3a75;
+      letter-spacing: 0.4px;
+      line-height: 1.1;
+    }
 
-      .items-table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 5px;
-      }
+    .doc-sub {
+      font-size: 6.7pt;
+      color: #64748b;
+      margin-top: 2px;
+      letter-spacing: 0.3px;
+    }
 
-      .items-table th,
-      .items-table td {
-        border: 1px solid #000;
-        padding: 4px;
-      }
+    .title-badges {
+      text-align: right;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
 
-      .items-table th {
-        text-align: center;
-      }
+    .po-chip {
+      display: inline-block;
+      background: #fff7ed;
+      border: 1.2px solid #fb923c;
+      color: #c2410c;
+      font-size: 9.2pt;
+      font-weight: bold;
+      letter-spacing: 0.35px;
+      padding: 4px 11px;
+      border-radius: 7px;
+      vertical-align: middle;
+    }
 
-      /* TOTAL SECTION */
+    .status-chip {
+      display: inline-block;
+      font-size: 6.5pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 4.5px 9px;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
 
-      .total-table {
-        width: 100%;
-        margin-left: auto;
-        border-collapse: collapse;
-        table-layout: fixed;
-      }
+    /* ── 4 Floating Mini Metadata Tiles ── */
+    .kpi-grid {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      margin-bottom: 8px;
+    }
 
-      .total-table td {
-        border: 1px solid #000;
-        padding: 4px;
-      }
+    .kpi-tile {
+      width: 23.8%;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 6.5px 10px;
+      vertical-align: middle;
+    }
 
-      .right {
-        text-align: right;
-      }
+    .kpi-gap {
+      width: 1.6%;
+    }
 
-      /* TERMS */
+    .kpi-k {
+      display: block;
+      font-size: 5.9pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
 
-      .terms {
-        border: 1px solid #000;
-        margin-top: 10px;
-        padding: 5px;
-      }
+    .kpi-v {
+      font-size: 8.1pt;
+      font-weight: bold;
+      color: #0b3a75;
+      white-space: nowrap;
+    }
 
-      /* FOOTER */
+    .kpi-dot {
+      display: inline-block;
+      width: 5.5px;
+      height: 5.5px;
+      border-radius: 999px;
+      margin-right: 4px;
+      vertical-align: 1px;
+    }
 
-      .footer {
-        border: 1px solid #8d8b8b;
-        margin-top: 20px;
-        padding: 5px;
-      }
+    /* ── Elevated Two-Column Party Cards ── */
+    .party-grid {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      margin-bottom: 9px;
+    }
 
-      .signature {
-        margin-top: 40px;
-      }
+    .party-card {
+      width: 49%;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+      vertical-align: top;
+      padding: 0;
+    }
 
-      @page {
-        size: A4;
-        margin: 20px;
-      }
-    </style>
-  </head>
+    .party-gap {
+      width: 2%;
+    }
 
-  <body>
-    <div class="page-border">
-      <!-- COMPANY HEADER -->
+    .accent-orange {
+      height: 3.5px;
+      background: #ef6716;
+    }
 
-      <div class="company-header">
-        <img src="file:///app/static/images/ka-logo.png" />
-        <div class="po-title">PURCHASE ORDER</div>
-      </div>
+    .accent-navy {
+      height: 3.5px;
+      background: #0b3a75;
+    }
 
-      <!-- PO INFORMATION -->
+    .party-body {
+      padding: 8px 11px;
+    }
 
-      <table class="info-table">
-<tr>
+    .p-label {
+      font-size: 6.2pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.85px;
+      margin-bottom: 4px;
+    }
 
-  <!-- LEFT SIDE -->
-  <td width="60%" valign="top" >
-    <b>To,</b><br>
-    <b>{{ po.vendor.name }}</b><br>
-    {{ po.vendor.email|default:"-" }} ,
-    {{ po.vendor.mobile|default:"-" }} <br>
-    {{ po.vendor.office_address|default:"-" }}<br>
-    {{ po.vendor.state|default:"-" }} - {{ po.vendor.state_code|default:"-" }}<br>
-    GST NO : {{ po.vendor.gst_details|default:"-" }} |
-    PAN NO : {{ po.vendor.pan_details|default:"-" }}
-    <br>
-    <br>
-    <!-- <hr> -->
-    
-    Kind Attention : {{ po.vendor.office_poc_name|default:"-" }}<br>
-    Contact No : {{ po.vendor.office_poc_phone|default:"-" }}
-    <hr>
+    .p-label-orange { color: #ea580c; }
+    .p-label-navy { color: #0b3a75; }
 
-    <b>From,</b> <br>
-    <b>{{ po.branch.name }}</b> <br>
-    {{ po.branch.email|default:"-" }} ,
-    {{ po.branch.primary_contact|default:"-" }} | {{ po.branch.secondary_contact|default:"-" }} <br>
-    {{ po.branch.address }},{{po.branch.city}},
-    {{ po.branch.state|default:"-" }} - {{ po.branch.state_code|default:"-" }} ,{{ po.branch.pincode}}<br>
-    GST NO : {{ po.branch.gst_no|default:"-" }} |
-    PAN NO : {{ po.branch.pan_details|default:"-" }}
-    <hr>
-    <b>Site :</b> {{ po.site.site_shortcut|default:"-" }} <br>
-    <b>Delivery Address :</b>
-    
-    {% if po.delivery_destination == "branch" %}
-      {{ po.branch.address }}, {{ po.branch.city }}, {{ po.branch.state }} - {{ po.branch.pincode }}
-    
-    {% elif po.delivery_destination == "site" %}
-      {{ po.site.name }}, {{ po.site.address }}, {{ po.site.city }}, {{ po.site.state }} - {{ po.site.pincode }}
-    
+    .p-name {
+      font-size: 8.8pt;
+      font-weight: bold;
+      color: #0f172a;
+      margin-bottom: 2px;
+      line-height: 1.25;
+    }
+
+    .p-addr {
+      font-size: 6.95pt;
+      color: #475569;
+      line-height: 1.4;
+      margin-bottom: 5px;
+    }
+
+    .p-kv {
+      width: 100%;
+      border-collapse: collapse;
+      border-top: 1px dashed #e2e8f0;
+      margin-top: 4px;
+      padding-top: 3px;
+      font-size: 6.8pt;
+    }
+
+    .p-kv td {
+      padding: 1.7px 0;
+      vertical-align: top;
+    }
+
+    .p-kv td.k {
+      width: 46px;
+      font-weight: bold;
+      color: #64748b;
+    }
+
+    .p-kv td.v {
+      color: #0f172a;
+      word-break: break-word;
+    }
+
+    .ship-box {
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      padding: 6px 11px;
+      font-size: 6.8pt;
+      color: #334155;
+      line-height: 1.38;
+    }
+
+    .ship-box strong {
+      color: #0b3a75;
+    }
+
+    /* ── Soft Rounded Modern 10-Column GST Table ── */
+    .table-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 9px;
+    }
+
+    .items-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .items-tbl thead th {
+      background: #0b3a75;
+      color: #f8fafc;
+      font-size: 6.2pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.35px;
+      padding: 7.5px 4px;
+      text-align: center;
+      vertical-align: middle;
+      border-bottom: 2.5px solid #ef6716;
+    }
+
+    .items-tbl thead th.c-sr { width: 4.5%; }
+    .items-tbl thead th.c-desc { width: 24%; text-align: left; padding-left: 8px; }
+    .items-tbl thead th.c-hsn { width: 6.5%; }
+    .items-tbl thead th.c-qty { width: 8.5%; }
+    .items-tbl thead th.c-rate { width: 9.5%; text-align: right; padding-right: 5px; }
+    .items-tbl thead th.c-disc { width: 5.5%; }
+    .items-tbl thead th.c-tax { width: 11.5%; text-align: right; padding-right: 5px; }
+    .items-tbl thead th.c-cgst { width: 9.5%; text-align: right; padding-right: 5px; }
+    .items-tbl thead th.c-sgst { width: 9.5%; text-align: right; padding-right: 5px; }
+    .items-tbl thead th.c-tot { width: 11%; text-align: right; padding-right: 9px; }
+
+    .items-tbl tbody tr {
+      border-bottom: 1px solid #eef2f6;
+      page-break-inside: avoid;
+    }
+
+    .items-tbl tbody tr:nth-child(even) {
+      background: #fafbfd;
+    }
+
+    .items-tbl tbody tr:last-child {
+      border-bottom: none;
+    }
+
+    .items-tbl tbody td {
+      padding: 7.5px 4px;
+      font-size: 6.85pt;
+      color: #334155;
+      text-align: right;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .items-tbl tbody td.c-sr,
+    .items-tbl tbody td.c-hsn,
+    .items-tbl tbody td.c-qty,
+    .items-tbl tbody td.c-disc {
+      text-align: center;
+    }
+
+    .sr-pill {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      line-height: 16px;
+      text-align: center;
+      border-radius: 5px;
+      background: #fff3eb;
+      color: #c2410c;
+      font-size: 6.2pt;
+      font-weight: bold;
+    }
+
+    .items-tbl tbody td.c-desc {
+      text-align: left;
+      padding-left: 8px;
+      white-space: normal;
+      word-wrap: break-word;
+    }
+
+    .items-tbl tbody td.c-tot {
+      font-weight: bold;
+      color: #0b3a75;
+      padding-right: 9px;
+    }
+
+    .it-name {
+      font-size: 7.3pt;
+      font-weight: bold;
+      color: #0f172a;
+      line-height: 1.28;
+    }
+
+    .it-sku {
+      font-size: 5.9pt;
+      color: #64748b;
+      margin-top: 1px;
+    }
+
+    .gst-sub {
+      display: block;
+      font-size: 5.6pt;
+      color: #94a3b8;
+      margin-top: 1px;
+    }
+
+    .items-tbl tfoot td {
+      background: #fff7ed;
+      border-top: 1.5px solid #fdba74;
+      padding: 7px 4px;
+      font-size: 6.9pt;
+      font-weight: bold;
+      color: #0b3a75;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .items-tbl tfoot td.tf-l {
+      text-align: left;
+      padding-left: 10px;
+      font-size: 6.3pt;
+      text-transform: uppercase;
+      letter-spacing: 0.45px;
+      color: #9a3412;
+    }
+
+    .items-tbl tfoot td.tf-c {
+      text-align: center;
+    }
+
+    .items-tbl tfoot td.tf-tot {
+      padding-right: 9px;
+      color: #c2410c;
+      font-size: 7.4pt;
+    }
+
+    .empty-row {
+      text-align: center !important;
+      padding: 18px !important;
+      color: #94a3b8 !important;
+      white-space: normal !important;
+    }
+
+    /* ── Lower Two-Column Rounded Cards ── */
+    .lower-grid {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      margin-bottom: 8px;
+      page-break-inside: avoid;
+    }
+
+    .lower-left {
+      width: 57%;
+      vertical-align: top;
+      padding-right: 9px;
+    }
+
+    .lower-right {
+      width: 43%;
+      vertical-align: top;
+    }
+
+    .soft-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 8px 11px;
+      margin-bottom: 7px;
+    }
+
+    .soft-card:last-child {
+      margin-bottom: 0;
+    }
+
+    .soft-card-warm {
+      background: #fffaf5;
+      border: 1px solid #fed7aa;
+      border-left: 3.5px solid #ef6716;
+      border-radius: 0 9px 9px 0;
+      padding: 7px 11px;
+    }
+
+    .sc-title {
+      font-size: 6.5pt;
+      font-weight: bold;
+      color: #0b3a75;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      padding-bottom: 4px;
+      margin-bottom: 5px;
+      border-bottom: 1px solid #edf2f7;
+    }
+
+    .bill-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 6.75pt;
+    }
+
+    .bill-tbl td {
+      padding: 1.5px 0;
+      vertical-align: top;
+    }
+
+    .bill-tbl td.bk {
+      width: 90px;
+      font-weight: bold;
+      color: #64748b;
+    }
+
+    .bill-tbl td.bv {
+      color: #0f172a;
+    }
+
+    .terms-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .terms-tbl td {
+      vertical-align: top;
+      padding-bottom: 3px;
+      font-size: 6.75pt;
+      color: #334155;
+      line-height: 1.4;
+    }
+
+    .terms-tbl tr:last-child td {
+      padding-bottom: 0;
+    }
+
+    .terms-tbl td.tn {
+      width: 16px;
+    }
+
+    .t-dot {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      line-height: 11px;
+      text-align: center;
+      border-radius: 999px;
+      background: #ef6716;
+      color: #ffffff;
+      font-size: 5.7pt;
+      font-weight: bold;
+    }
+
+    .remarks-text {
+      font-size: 6.75pt;
+      color: #475569;
+      line-height: 1.42;
+    }
+
+    /* ── Summary Card with Vibrant Orange Grand Total ── */
+    .sum-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      overflow: hidden;
+      margin-bottom: 7px;
+    }
+
+    .sum-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .sum-tbl td {
+      padding: 3.6px 11px;
+      font-size: 7.2pt;
+      color: #475569;
+    }
+
+    .sum-tbl tr:first-child td {
+      padding-top: 7px;
+    }
+
+    .sum-tbl td.val {
+      text-align: right;
+      font-weight: bold;
+      color: #0f172a;
+      white-space: nowrap;
+    }
+
+    .sum-tbl tr.disc td {
+      color: #ea580c;
+    }
+
+    .sum-tbl tr.disc td.val {
+      color: #ea580c;
+    }
+
+    .sum-tbl tr.tax-line td {
+      border-top: 1px dashed #cbd5e1;
+      padding-top: 4.5px;
+      font-weight: bold;
+      color: #0f172a;
+    }
+
+    .gt-band {
+      background: linear-gradient(120deg, #ea580c 0%, #f97316 100%);
+      padding: 8px 11px;
+      margin-top: 4px;
+      color: #ffffff;
+    }
+
+    .gt-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .gt-lbl {
+      font-size: 7.6pt;
+      font-weight: bold;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #fff7ed;
+    }
+
+    .gt-val {
+      text-align: right;
+      font-size: 11.2pt;
+      font-weight: bold;
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
+    .words-strip {
+      background: #fff7ed;
+      border-top: 1px solid #fed7aa;
+      padding: 5.5px 11px;
+    }
+
+    .words-k {
+      display: block;
+      font-size: 5.6pt;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #c2410c;
+      margin-bottom: 1.5px;
+    }
+
+    .words-v {
+      font-size: 6.65pt;
+      font-weight: bold;
+      color: #0f172a;
+      line-height: 1.35;
+    }
+
+    /* ── Signature Card with real sign.png ── */
+    .sig-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 7px 11px 8px 11px;
+      text-align: center;
+    }
+
+    .sig-for {
+      font-size: 6.9pt;
+      font-weight: bold;
+      color: #0b3a75;
+    }
+
+    .sig-wrap {
+      height: 44px;
+      text-align: center;
+      margin: 2px 0;
+    }
+
+    .sig-img {
+      max-height: 42px;
+      max-width: 130px;
+      width: auto;
+      height: auto;
+      display: inline-block;
+      mix-blend-mode: multiply;
+    }
+
+    .sig-rule {
+      border-top: 1.5px solid #0b3a75;
+      width: 68%;
+      margin: 0 auto 2.5px auto;
+    }
+
+    .sig-lbl {
+      font-size: 6.9pt;
+      font-weight: bold;
+      color: #0f172a;
+    }
+
+    .sig-sub {
+      font-size: 5.8pt;
+      color: #64748b;
+    }
+
+    /* ── Vendor Acknowledgement Pill Bar ── */
+    .ack-card {
+      background: #ffffff;
+      border: 1px dashed #cbd5e1;
+      border-radius: 8px;
+      padding: 6px 11px;
+    }
+
+    .ack-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 6.5pt;
+      color: #475569;
+    }
+
+    .ack-tbl td.right {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .ack-tbl strong {
+      color: #0f172a;
+    }
+
+    /* ── Official Bottom Strips ── */
+    .bottom-strips {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+    }
+
+    .foot-note {
+      padding: 0 9mm 4px 9mm;
+      font-size: 6pt;
+      color: #64748b;
+    }
+
+    .foot-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .foot-tbl td.right {
+      text-align: right;
+    }
+
+    .strip-orange {
+      height: 7px;
+      background: #ef6716;
+    }
+
+    .strip-navy {
+      height: 4px;
+      background: #0b3a75;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. OFFICIAL NNIT LETTERHEAD BANNER -->
+  <div class="letterhead-wrap">
+    {% if header_base64 %}
+      <img src="data:image/jpeg;base64,{{ header_base64 }}" alt="NNIT Car Parking Systems Pvt. Ltd." />
+    {% else %}
+      <div style="padding:14px 18px; background:#0b3a75; color:#fff; font-weight:bold; font-size:15pt;">{{ company.name }}</div>
     {% endif %}
-            
-          
- <br>
-  </td>
+  </div>
 
-  <!-- RIGHT SIDE -->
-  <td width="40%" style="padding:0;" valign="top">
+  <div class="canvas">
 
-    <table style="width:100%; border-collapse:collapse;">
-
-      <tr>
-        <td style="border-bottom:1px solid #2c2c2c; padding:10px;">
-          <b>PO Date :</b> {{ po.po_date }}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="border-bottom:1px solid #2c2c2c; padding:10px;">
-          <b>PO No :</b> {{ po.purchase_order_no }}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="border-bottom:1px solid #2c2c2c; padding:10px; text-align:center;">
-          <b>Quotation Details</b>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="border-bottom:1px solid #2c2c2c; padding:10px;">
-          <b>Ref No :</b> {{ po.quotation_ref_no|default:"-" }}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="border-bottom:1px solid #2c2c2c; padding:10px;">
-          <b>Date :</b> {{ po.quotation_date|default:"-" }}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="border-bottom:1px solid #525252; padding:10px; text-align:center;">
-          <b>Contact Detail</b>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:10px;">
-          <span style="padding-bottom:10px;"><b>Name :</b> {{ po.contact_name|default:"-" }}</span><br>
-          <b>No :</b> {{ po.contact_no|default:"-" }}
-        </td>
-      </tr>
-
-    </table>
-
-  </td>
-
-</tr>
-</table>
-
-      <!-- ITEMS -->
-
-      <table class="items-table">
-        <thead>
-          <tr>
-            <th>S.N.</th>
-            <th>Description</th>
-            <th>Qty</th>
-            <th>UOM</th>
-            <th>Rate</th>
-            <th>Amount</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {% for p in products %} {% if p.is_section %}
-
-          <tr>
-            <td>{{ p.serial_no }}</td>
-            <td colspan="5"><b>{{ p.section_title }}</b></td>
-          </tr>
-
-          {% else %}
-
-          <tr>
-            <td>{{ p.serial_no }}</td>
+    <!-- 2. MODERN TITLE HERO CARD -->
+    <div class="title-card">
+      <table class="title-tbl">
+        <tr>
           <td>
-            {% if p.item %}
-                  {{ p.item.item_code }}
-            {% elif p.product_variant %}
-                  {{ p.product_variant.sku }}
-            {% endif %}
-            <br>
-                {{ p.description }}
-            </td>
-            <td>{{ p.quantity }}</td>
-            <td>{{ p.uom }}</td>
-            <td class="right">{{ p.rate }}</td>
-            <td class="right">{{ p.amount }}</td>
-          </tr>
-
-          {% endif %} {% endfor %}
-        </tbody>
-      </table>
-
-      <!-- TOTAL -->
-
-    <table class="total-table">
-        <tr>
-          <td class="right" style="width:81%;"><b>Sub Total :</b></td>
-          <td class="right" style="width:11%;">{{ po.subtotal|floatformat:2|intcomma  }}</td>
-        </tr>
-      
-        {% if po.gst_type == "inclusive" %}
-
-        <tr>
-          <td class="right"><b>GST @ {{ po.gst_percentage|floatformat:0 }}% :</b></td>
-          <td class="right">Inclusive</td>
-        </tr>
-
-        {% else %}
-
-        <tr>
-          <td class="right"><b>GST @ {{ po.gst_percentage|floatformat:0 }}% :</b></td>
-          <td class="right">{{ gst_amount|floatformat:2|intcomma }}</td>
-        </tr>
-
-        {% endif %}
-      
-        <tr>
-          <td class="right"><b>Transport :</b></td>
-          <td class="right">{{ po.transport_charges|floatformat:2|intcomma  }}</td>
-        </tr>
-      
-        <tr>
-          <td class="right"><b>Round off :</b></td>
-          <td class="right">{{ po.round_off|floatformat:2|intcomma  }}</td>
-        </tr>
-      
-        <tr>
-          <td class="right"><b>Total :</b></td>
-          <td class="right"><b>{{ po.grand_total|floatformat:2|intcomma }}</b></td>
-        </tr>
-      
-        <tr>
-          <td colspan="2" style="text-align: left; font-weight: bold; padding: 8px; border: 1px solid #000;">
-            Total Amount (in words) : {{ total_in_words }}
+            <div class="doc-heading">PURCHASE ORDER</div>
+            <div class="doc-sub">Original For Vendor{% if fiscal_year %} &bull; {{ fiscal_year }}{% endif %}{% if reference_project %} &bull; Project: {{ reference_project }}{% endif %}</div>
+          </td>
+          <td class="title-badges">
+            <span class="po-chip">{{ po_number }}</span>
+            <span class="status-chip" style="background:{{ status_badge.bg }}; color:{{ status_badge.color }}; border-color:{{ status_badge.border }};">
+              &bull; {{ status_display }}
+            </span>
           </td>
         </tr>
       </table>
-      <!-- TERMS -->
-      <div class="terms">
-        <b>Other Terms and Conditions :</b>
-        <hr>
-      
-        {% regroup po.terms_conditions.all by terms_condition_type as term_groups %}
-      
-        {% for group in term_groups %}
-      
-          <b>{{ group.grouper.display_name|default:group.grouper.name }}</b><br>
-      
-          {% for term in group.list %}
-            • {{ term.terms }}<br>
-          {% endfor %}
-      
-          <br>
-      
-        {% endfor %}
-      </div>
-
-      <!-- FOOTER -->
-
-      <div class="footer">
-
-        <p><b>Note :</b> {{ po.note|default:"-" }}</p> 
-        <br><hr> <br>
-        Your Faith fully,
-        <br> <br>
-        For Krisna Airconditioning,
-        <br><br>
-        <div class="signature right">Authorized Signatory</div>
-        <br><br>
-      </div>
     </div>
-  </body>
+
+    <!-- 3. 4 FLOATING METADATA TILES -->
+    <table class="kpi-grid">
+      <tr>
+        <td class="kpi-tile">
+          <span class="kpi-k">PO Date</span>
+          <span class="kpi-v"><span class="kpi-dot" style="background:#ef6716;"></span>{{ issue_date_fmt }}</span>
+        </td>
+        <td class="kpi-gap"></td>
+        <td class="kpi-tile">
+          <span class="kpi-k">Delivery Date</span>
+          <span class="kpi-v"><span class="kpi-dot" style="background:#0b3a75;"></span>{{ due_date_fmt }}</span>
+        </td>
+        <td class="kpi-gap"></td>
+        <td class="kpi-tile">
+          <span class="kpi-k">Payment Terms</span>
+          <span class="kpi-v">{{ payment_terms }}</span>
+        </td>
+        <td class="kpi-gap"></td>
+        <td class="kpi-tile">
+          <span class="kpi-k">Place of Supply</span>
+          <span class="kpi-v">{{ place_of_supply }}, {{ country_of_supply }}</span>
+        </td>
+      </tr>
+    </table>
+
+    <!-- 4. ELEVATED TWO-COLUMN PARTY CARDS -->
+    <table class="party-grid">
+      <tr>
+        <td class="party-card">
+          <div class="accent-orange"></div>
+          <div class="party-body">
+            <div class="p-label p-label-orange">Order To &bull; Vendor / Supplier</div>
+            <div class="p-name">{{ vendor_name }}</div>
+            <div class="p-addr">
+              {% if vendor_address_lines %}
+                {% for line in vendor_address_lines %}
+                  {{ line }}{% if not forloop.last %}<br />{% endif %}
+                {% endfor %}
+              {% else %}
+                —
+              {% endif %}
+            </div>
+            <table class="p-kv">
+              <tr><td class="k">Attn.</td><td class="v">: {{ vendor_contact_person|default:"—" }}</td></tr>
+              <tr><td class="k">Phone</td><td class="v">: {{ vendor_phone|default:"—" }}</td></tr>
+              <tr><td class="k">Email</td><td class="v">: {{ vendor_email|default:"—" }}</td></tr>
+              <tr><td class="k">GSTIN</td><td class="v">: <strong>{{ vendor_gstin }}</strong>{% if vendor_state_code %} (Code: {{ vendor_state_code }}){% endif %}</td></tr>
+              <tr><td class="k">PAN</td><td class="v">: {{ vendor_pan }}</td></tr>
+            </table>
+          </div>
+        </td>
+
+        <td class="party-gap"></td>
+
+        <td class="party-card">
+          <div class="accent-navy"></div>
+          <div class="party-body" style="padding-bottom: 6px;">
+            <div class="p-label p-label-navy">Bill To &bull; Buyer</div>
+            <div class="p-name">{{ company.name }}</div>
+            <div class="p-addr" style="margin-bottom: 4px;">
+              {{ company.address_line1 }}<br />
+              {{ company.address_line2 }}
+            </div>
+            <div style="font-size: 6.7pt; color: #0f172a;">
+              <strong>GSTIN:</strong> {{ company.gstin }} &nbsp;&bull;&nbsp; <strong>PAN:</strong> {{ company.pan }}
+            </div>
+          </div>
+          <div class="ship-box">
+            <div class="p-label p-label-orange" style="margin-bottom: 2px;">Ship To &bull; Delivery Warehouse</div>
+            <strong>{{ warehouse_name|default:"Main Warehouse" }}</strong><br />
+            {% if warehouse_address %}{{ warehouse_address }}{% else %}{{ company.address_line1 }}, {{ company.address_line2 }}{% endif %}
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- 5. MODERN ROUNDED 10-COLUMN GST TABLE -->
+    <div class="table-card">
+      <table class="items-tbl">
+        <thead>
+          <tr>
+            <th class="c-sr">#</th>
+            <th class="c-desc">Item Description &amp; SKU</th>
+            <th class="c-hsn">HSN</th>
+            <th class="c-qty">Qty / UOM</th>
+            <th class="c-rate">Rate (&#8377;)</th>
+            <th class="c-disc">Disc.</th>
+            <th class="c-tax">Taxable (&#8377;)</th>
+            <th class="c-cgst">CGST (&#8377;)</th>
+            <th class="c-sgst">SGST (&#8377;)</th>
+            <th class="c-tot">Total (&#8377;)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if items %}
+            {% for it in items %}
+              <tr>
+                <td class="c-sr"><span class="sr-pill">{{ it.index }}</span></td>
+                <td class="c-desc">
+                  <div class="it-name">{{ it.name }}</div>
+                  {% if it.sku %}<div class="it-sku">SKU: {{ it.sku }}</div>{% endif %}
+                </td>
+                <td class="c-hsn">{{ it.hsn }}</td>
+                <td class="c-qty"><strong>{{ it.qty_display }}</strong> {{ it.uom }}</td>
+                <td>{{ it.rate_fmt }}</td>
+                <td class="c-disc">{{ it.discount_pct_fmt }}</td>
+                <td>{{ it.taxable_fmt }}</td>
+                <td>{{ it.cgst_fmt }}<span class="gst-sub">@ {{ it.half_gst_pct_fmt }}</span></td>
+                <td>{{ it.sgst_fmt }}<span class="gst-sub">@ {{ it.half_gst_pct_fmt }}</span></td>
+                <td class="c-tot">{{ it.amount_fmt }}</td>
+              </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="10" class="empty-row">No line items recorded for this Purchase Order.</td>
+            </tr>
+          {% endif %}
+        </tbody>
+        {% if items %}
+        <tfoot>
+          <tr>
+            <td colspan="3" class="tf-l">Total Summary ({{ items|length }} Item{% if items|length != 1 %}s{% endif %})</td>
+            <td class="tf-c">{{ total_qty_fmt }}</td>
+            <td class="tf-c">—</td>
+            <td class="tf-c">—</td>
+            <td>{{ taxable_total_fmt }}</td>
+            <td>{{ cgst_total_fmt }}</td>
+            <td>{{ sgst_total_fmt }}</td>
+            <td class="tf-tot">{{ grand_total_fmt }}</td>
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+
+    <!-- 6. LOWER COMMERCIAL CARDS -->
+    <table class="lower-grid">
+      <tr>
+        <td class="lower-left">
+          <div class="soft-card">
+            <div class="sc-title">Company Billing &amp; Contact Details</div>
+            <table class="bill-tbl">
+              <tr><td class="bk">Company</td><td class="bv">: <strong>{{ company.name }}</strong></td></tr>
+              <tr><td class="bk">GSTIN / State</td><td class="bv">: {{ company.gstin }} (Code: {{ company.state_code }} - {{ company.state }})</td></tr>
+              <tr><td class="bk">PAN Number</td><td class="bv">: {{ company.pan }}</td></tr>
+              <tr><td class="bk">Accounts Email</td><td class="bv">: {{ company.email }} &nbsp;|&nbsp; {{ company.phone }}</td></tr>
+              <tr><td class="bk">Payment Mode</td><td class="bv">: NEFT / RTGS / Cheque ({{ payment_terms }})</td></tr>
+              <tr><td class="bk">Vendor Bank Info</td><td class="bv">: Please share cancelled cheque / bank details with invoice</td></tr>
+            </table>
+          </div>
+
+          <div class="soft-card">
+            <div class="sc-title">Terms &amp; Conditions</div>
+            <table class="terms-tbl">
+              {% for term in terms %}
+                <tr>
+                  <td class="tn"><span class="t-dot">{{ forloop.counter }}</span></td>
+                  <td>{{ term }}</td>
+                </tr>
+              {% endfor %}
+              <tr>
+                <td class="tn"><span class="t-dot">4</span></td>
+                <td>All disputes are subject to Pune, Maharashtra jurisdiction only.</td>
+              </tr>
+            </table>
+          </div>
+
+          <div class="soft-card-warm">
+            <div class="sc-title" style="color:#c2410c; border-bottom-color:#fed7aa; margin-bottom:4px;">Remarks / Delivery Instructions</div>
+            <div class="remarks-text">{{ notes_text }}</div>
+          </div>
+        </td>
+
+        <td class="lower-right">
+          <div class="sum-card">
+            <table class="sum-tbl">
+              <tr><td>Sub Total (Gross)</td><td class="val">&#8377;{{ sub_total_fmt }}</td></tr>
+              {% if has_discount %}
+              <tr class="disc"><td>Less: Discount{% if discount_pct_label %} ({{ discount_pct_label }}){% endif %}</td><td class="val">- &#8377;{{ discount_fmt }}</td></tr>
+              {% endif %}
+              <tr class="tax-line"><td>Taxable Value</td><td class="val">&#8377;{{ taxable_total_fmt }}</td></tr>
+              <tr><td>CGST Total</td><td class="val">&#8377;{{ cgst_total_fmt }}</td></tr>
+              <tr><td>SGST Total</td><td class="val">&#8377;{{ sgst_total_fmt }}</td></tr>
+              <tr><td>Total GST Amount</td><td class="val">&#8377;{{ total_gst_fmt }}</td></tr>
+            </table>
+
+            <div class="gt-band">
+              <table class="gt-tbl">
+                <tr>
+                  <td class="gt-lbl">Grand Total (INR)</td>
+                  <td class="gt-val">&#8377;{{ grand_total_fmt }}</td>
+                </tr>
+              </table>
+            </div>
+
+            <div class="words-strip">
+              <span class="words-k">Amount in Words</span>
+              <span class="words-v">{{ amount_in_words }}</span>
+            </div>
+          </div>
+
+          <div class="sig-card">
+            <div class="sig-for">For {{ company.name }}</div>
+            <div class="sig-wrap">
+              {% if signature_base64 %}
+                <img class="sig-img" src="data:image/png;base64,{{ signature_base64 }}" alt="Authorized Signature" />
+              {% else %}
+                <div style="height: 38px;"></div>
+              {% endif %}
+            </div>
+            <div class="sig-rule"></div>
+            <div class="sig-lbl">Authorized Signatory</div>
+            <div class="sig-sub">Purchase Department &bull; {{ company.website }}</div>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- 7. VENDOR ACKNOWLEDGEMENT -->
+    <div class="ack-card">
+      <table class="ack-tbl">
+        <tr>
+          <td><strong>Vendor Acceptance:</strong> Received &amp; accepted by <strong>{{ vendor_name }}</strong></td>
+          <td class="right">Signature &amp; Stamp: _____________________ &nbsp;&nbsp; Date: ____/____/______</td>
+        </tr>
+      </table>
+    </div>
+
+  </div>
+
+  <!-- 8. OFFICIAL BOTTOM STRIPS -->
+  <div class="bottom-strips">
+    <div class="foot-note">
+      <table class="foot-tbl">
+        <tr>
+          <td>This is a computer-generated Purchase Order issued by {{ company.name }}</td>
+          <td class="right">Ref: <strong>{{ po_number }}</strong> &bull; {{ company.email }} &bull; {{ company.phone }}</td>
+        </tr>
+      </table>
+    </div>
+    <div class="strip-orange"></div>
+    <div class="strip-navy"></div>
+  </div>
+
+</body>
 </html>

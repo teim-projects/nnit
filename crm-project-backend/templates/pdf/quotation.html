@@ -610,7 +610,12 @@
                             <strong>{{ item.quantity }}</strong><br>
                             <strong>Units</strong>
                         </td>
-                        <td class="right-val">{{ item.unit_price_fmt }}</td>
+                        <td class="right-val">
+                            {{ item.unit_price_fmt }}
+                            {% if item.calc_basis == "car" %}
+                            <br><span style="font-size: 9px; color: #475569;">(per car)</span>
+                            {% endif %}
+                        </td>
                         <td class="{% if item.installation and item.installation > 0 %}right-val{% else %}center-val{% endif %}">{{ item.installation_fmt }}</td>
                         <td class="center-val" style="font-weight: 500;">{{ item.cars }}</td>
                         <td class="right-val" style="font-weight: 500;">{{ item.total_fmt }}</td>

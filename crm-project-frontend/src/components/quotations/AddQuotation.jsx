@@ -20,7 +20,7 @@ api.interceptors.request.use((cfg) => {
 
 const fmtLakhs = (lakhs) => {
   const n = parseFloat(lakhs) || 0;
-  return `₹${n.toFixed(2)} Lakhs`;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Lakhs`;
 };
 
 export default function AddQuotation({ id = null, onBack, leadData = null }) {
@@ -75,6 +75,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
       installationRs: "",
       cars: "",
       userEditedCars: false,
+      calcBasis: "unit", // "unit" | "car"
     }
   ]);
 
@@ -214,6 +215,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
               installationRs: it.installation_charges > 0 ? String(it.installation_charges) : "",
               cars: it.cars !== undefined && it.cars !== null ? String(it.cars) : "",
               userEditedCars: it.cars !== undefined && it.cars !== null,
+              calcBasis: it.calc_basis === "car" ? "car" : "unit",
             }))
           );
         } else if (d.parking_product_id) {
@@ -228,6 +230,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
               installationRs: d.installation_charges > 0 ? String(d.installation_charges) : "",
               cars: "",
               userEditedCars: false,
+              calcBasis: "unit",
             }
           ]);
         }
@@ -248,6 +251,7 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
         installationRs: "",
         cars: "",
         userEditedCars: false,
+        calcBasis: "unit",
       }
     ]);
   };
@@ -316,21 +320,26 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
       const q = parseInt(it.quantity) || 0;
       const rateL = parseFloat(it.unitPriceLakhs) || 0;
       const instRs = parseFloat(it.installationRs) || 0;
-      const instTotalRs = q * instRs;
-      const instTotalLakhs = instTotalRs / 100000;
-
-      const lineSubtotalL = (q * rateL) + instTotalLakhs;
-      subtotalLakhs += lineSubtotalL;
-      totalInstallationRs += instTotalRs;
 
       const prod = products.find((p) => String(p.id) === String(it.parking_product_id));
       const defaultCap = prod ? (parseInt(prod.car_capacity) || 1) * q : q;
       const itemCars = (it.cars !== undefined && it.cars !== null && it.cars !== "") ? (parseInt(it.cars) || 0) : defaultCap;
 
+      const calcBasis = it.calcBasis === "car" ? "car" : "unit";
+      const multiplier = calcBasis === "car" ? itemCars : q;
+
+      const instTotalRs = multiplier * instRs;
+      const instTotalLakhs = instTotalRs / 100000;
+      const lineSubtotalL = (multiplier * rateL) + instTotalLakhs;
+      subtotalLakhs += lineSubtotalL;
+      totalInstallationRs += instTotalRs;
+
       totalCarsCount += itemCars;
 
       return {
         ...it,
+        calcBasis,
+        multiplier,
         lineSubtotalL,
         instTotalRs,
         cars: itemCars
@@ -382,8 +391,12 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
         setError(`Product #${i + 1}: Quantity must be at least 1.`);
         return;
       }
+      if (it.calcBasis === "car" && (parseInt(summary.computedItems[i]?.cars) || 0) < 1) {
+        setError(`Product #${i + 1}: Total Capacity (Cars) must be at least 1 when calculating by Cars.`);
+        return;
+      }
       if ((parseFloat(it.unitPriceLakhs) || 0) <= 0) {
-        setError(`Product #${i + 1}: Unit price must be greater than 0.`);
+        setError(`Product #${i + 1}: Price must be greater than 0.`);
         return;
       }
     }
@@ -396,7 +409,8 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
         unit_price: (parseFloat(it.unitPriceLakhs) || 0) * 100000,
         installation_charges: parseFloat(it.installationRs) || 0,
         description: it.description || "",
-        cars: comp ? comp.cars : (parseInt(it.cars) || 1)
+        cars: comp ? comp.cars : (parseInt(it.cars) || 1),
+        calc_basis: it.calcBasis === "car" ? "car" : "unit",
       };
     });
 
@@ -650,32 +664,44 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                 </div>
               </div>
 
-              {/* Product Details Section (Supports multiple products in exact original layout!) */}
+              {/* Product Details Section (Supports multiple products) */}
               <div className="space-y-4">
-                {summary.computedItems.map((item, index) => (
-                  <div key={item.id} className="space-y-4 p-3 rounded-lg border border-slate-100 bg-slate-50/50 relative">
-                    {items.length > 1 && (
-                      <div className="flex justify-between items-center text-xs font-bold text-slate-600">
-                        <span>Product #{index + 1}</span>
+                {summary.computedItems.map((item, index) => {
+                  const rateNum = parseFloat(item.unitPriceLakhs) || 0;
+                  const instNum = parseFloat(item.installationRs) || 0;
+                  const isCar = item.calcBasis === "car";
+                  const multLabel = isCar
+                    ? item.multiplier === 1 ? "car" : "cars"
+                    : item.multiplier === 1 ? "unit" : "units";
+                  const looksLikeRupees = rateNum >= 500;
+                  const suggestedLakhs = looksLikeRupees ? (rateNum / 100000) : 0;
+
+                  return (
+                  <div key={item.id} className="space-y-4 p-4 sm:p-5 rounded-2xl border border-slate-200/80 bg-white shadow-2xs relative">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                      <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                        Product Details {items.length > 1 ? `#${index + 1}` : ""}
+                      </span>
+                      {items.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeItemRow(index)}
-                          className="text-xs text-red-500 hover:text-red-700 font-medium flex items-center gap-0.5"
+                          className="text-xs text-rose-500 hover:text-rose-700 bg-rose-50 hover:bg-rose-100/80 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition"
                         >
                           <MdDelete className="text-sm" /> Remove
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
-                    {/* Select Product (Exact as screenshot) */}
+                    {/* Select Product */}
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Select Product {items.length > 1 ? `#${index + 1}` : ""} <span className="text-red-500">*</span>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Select Product {items.length > 1 ? `#${index + 1}` : ""} <span className="text-rose-500">*</span>
                       </label>
                       <select
                         value={item.parking_product_id}
                         onChange={(e) => handleItemChange(index, "parking_product_id", e.target.value)}
-                        className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition bg-slate-50/40 focus:bg-white"
                       >
                         <option value="">Choose product</option>
                         {products.map((p) => (
@@ -686,41 +712,87 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                       </select>
                     </div>
 
-                    {/* Quantity / Units & Total Capacity (Exact as screenshot) */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Quantity / Units <span className="text-red-500">*</span>
-                        </label>
+                    {/* Calculation Basis + Quantity / Units & Total Capacity (Cars) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div
+                        className={`p-3.5 rounded-xl border transition-all ${
+                          !isCar
+                            ? "bg-indigo-50/45 border-indigo-200/90"
+                            : "bg-slate-50/50 border-slate-200/75"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <label className="text-xs font-semibold text-slate-700">
+                            Quantity / Units <span className="text-rose-500">*</span>
+                          </label>
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer select-none border transition ${
+                              !isCar
+                                ? "bg-indigo-100/80 text-indigo-700 border-indigo-200/80"
+                                : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={!isCar}
+                              onChange={() => handleItemChange(index, "calcBasis", "unit")}
+                              className="w-3.5 h-3.5 accent-indigo-500 rounded cursor-pointer"
+                            />
+                            {!isCar ? "Active" : "Calculate"}
+                          </label>
+                        </div>
                         <input
                           type="number"
                           min="1"
                           value={item.quantity}
                           onChange={(e) => handleItemChange(index, "quantity", e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition bg-white"
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Total Capacity (Cars)
-                        </label>
+                      <div
+                        className={`p-3.5 rounded-xl border transition-all ${
+                          isCar
+                            ? "bg-sky-50/60 border-sky-200/90"
+                            : "bg-slate-50/50 border-slate-200/75"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <label className="text-xs font-semibold text-slate-700">
+                            Total Capacity (Cars) {isCar && <span className="text-rose-500">*</span>}
+                          </label>
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-pointer select-none border transition ${
+                              isCar
+                                ? "bg-sky-100/90 text-sky-700 border-sky-200/80"
+                                : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isCar}
+                              onChange={() => handleItemChange(index, "calcBasis", "car")}
+                              className="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer"
+                            />
+                            {isCar ? "Active" : "Calculate"}
+                          </label>
+                        </div>
                         <input
                           type="number"
                           min="1"
                           value={item.cars ?? ""}
                           onChange={(e) => handleItemChange(index, "cars", e.target.value)}
-                          placeholder="e.g. 10"
-                          className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white"
+                          placeholder="e.g. 15"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200/90 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-400 transition bg-white"
                         />
                       </div>
                     </div>
 
-                    {/* Unit Price (Lakhs ₹) & Installation Per System (Rs.) */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Unit / Car Price (Lakhs ₹) & Installation (Rs.) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Unit Price (Lakhs ₹) <span className="text-red-500">*</span>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          {isCar ? "Price Per Car (Lakhs ₹)" : "Unit Price (Lakhs ₹)"} <span className="text-rose-500">*</span>
                         </label>
                         <div className="relative">
                           <input
@@ -729,23 +801,42 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                             min="0"
                             value={item.unitPriceLakhs}
                             onChange={(e) => handleItemChange(index, "unitPriceLakhs", e.target.value)}
-                            placeholder="e.g. 6.5"
-                            className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white pr-16"
+                            placeholder={isCar ? "e.g. 0.40" : "e.g. 6.5"}
+                            className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 transition pr-16 ${
+                              looksLikeRupees
+                                ? "border-amber-300 bg-amber-50/40 focus:ring-amber-400/25 focus:border-amber-400"
+                                : "border-slate-200 bg-slate-50/40 focus:bg-white focus:ring-indigo-500/20 focus:border-indigo-400"
+                            }`}
                           />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 pointer-events-none">
                             Lakhs
                           </span>
                         </div>
-                        {parseFloat(item.unitPriceLakhs) > 0 && (
-                          <span className="text-[10px] text-slate-500 mt-1 block">
-                            = ₹{((parseFloat(item.unitPriceLakhs) || 0) * 100000).toLocaleString("en-IN")} per unit
+                        {rateNum > 0 && !looksLikeRupees && (
+                          <span className="text-[11px] text-slate-500 mt-1.5 block">
+                            = ₹{(rateNum * 100000).toLocaleString("en-IN")} per {isCar ? "car" : "unit"} (× {item.multiplier} {multLabel})
                           </span>
+                        )}
+                        {looksLikeRupees && (
+                          <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 flex items-center justify-between gap-2 flex-wrap">
+                            <span>
+                              This field is in <strong>Lakhs</strong>. Did you mean{" "}
+                              <strong>₹{suggestedLakhs.toFixed(2)} Lakhs</strong> (₹{rateNum.toLocaleString("en-IN")})?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleItemChange(index, "unitPriceLakhs", String(Number(suggestedLakhs.toFixed(4))))}
+                              className="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300/70 font-bold text-[10px] transition shrink-0"
+                            >
+                              Use {suggestedLakhs.toFixed(2)} L
+                            </button>
+                          </div>
                         )}
                       </div>
 
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Installation Per System (Rs.)
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          {isCar ? "Installation Per Car (Rs.)" : "Installation Per System (Rs.)"}
                         </label>
                         <div className="relative">
                           <input
@@ -755,19 +846,49 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                             value={item.installationRs}
                             onChange={(e) => handleItemChange(index, "installationRs", e.target.value)}
                             placeholder="e.g. 25000"
-                            className="w-full px-3 py-2 rounded-md border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition bg-white pr-12"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition pr-12"
                           />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 pointer-events-none">
                             Rs.
                           </span>
                         </div>
-                        {parseFloat(item.installationRs) > 0 && (
-                          <span className="text-[10px] text-slate-500 mt-1 block">
-                            Total ({item.quantity || 1} {(parseInt(item.quantity) || 1) === 1 ? "unit" : "units"}): ₹{((parseFloat(item.installationRs) || 0) * (parseInt(item.quantity) || 0)).toLocaleString("en-IN")}
+                        {instNum > 0 && (
+                          <span className="text-[11px] text-slate-500 mt-1.5 block">
+                            Total ({item.multiplier} {multLabel}): ₹{(instNum * (item.multiplier || 0)).toLocaleString("en-IN")}
                           </span>
                         )}
                       </div>
                     </div>
+
+                    {/* Soft Pastel Live Calculation Summary Bar */}
+                    {rateNum > 0 && (
+                      <div
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs ${
+                          isCar
+                            ? "bg-sky-50/60 border-sky-100 text-sky-900"
+                            : "bg-indigo-50/55 border-indigo-100 text-indigo-900"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isCar
+                                ? "bg-white text-sky-700 border-sky-200/80"
+                                : "bg-white text-indigo-700 border-indigo-200/80"
+                            }`}
+                          >
+                            By {isCar ? "Cars" : "Units"}
+                          </span>
+                          <span className="text-slate-600 font-medium">
+                            {item.multiplier} {multLabel} × ₹{rateNum.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L
+                            {instNum > 0 ? ` + ₹${(instNum * item.multiplier).toLocaleString("en-IN")} inst.` : ""}
+                          </span>
+                        </div>
+                        <span className={`font-bold text-sm whitespace-nowrap ${isCar ? "text-sky-700" : "text-indigo-700"}`}>
+                          {fmtLakhs(item.lineSubtotalL)}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Specification / Description (Optional) */}
                     <div>
@@ -776,20 +897,21 @@ export default function AddQuotation({ id = null, onBack, leadData = null }) {
                         value={item.description}
                         onChange={(e) => handleItemChange(index, "description", e.target.value)}
                         placeholder="Specification / Annexure line item description (Optional)"
-                        className="w-full px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400 bg-white"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 transition"
                       />
                     </div>
                   </div>
-                ))}
+                  );
+                })}
 
                 {/* + Add Another Product Button */}
                 <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={addItemRow}
-                    className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 border border-indigo-200 px-3 py-1.5 rounded-md bg-indigo-50/50 hover:bg-indigo-50 transition"
+                    className="text-xs text-indigo-700 hover:text-indigo-800 font-semibold flex items-center gap-1.5 border border-indigo-200/90 px-3.5 py-2 rounded-xl bg-indigo-50/60 hover:bg-indigo-100/70 transition"
                   >
-                    <MdAdd className="text-sm" /> Add Another Product
+                    <MdAdd className="text-base" /> Add Another Product
                   </button>
                 </div>
               </div>
