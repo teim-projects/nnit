@@ -332,8 +332,8 @@ export const SIDEBAR_SECTIONS = [
       },
       {
         key: "cpaas",
-        label: "CPaaS Telephony",
-        description: "Vi CPaaS Click-to-Call, OBD Campaigns, Schema, Reports & Streaming",
+        label: "Click-to-Call",
+        description: "Vi CPaaS Click-to-Call calling, controls & call logs",
         icon: PhoneCall,
         path: "/cpaas",
       },

@@ -12,6 +12,8 @@ export default function ClickToCallModal({
   customerId = null,
 }) {
   const [cli, setCli] = useState("");
+  const [agentNumbers, setAgentNumbers] = useState([]);
+  const [loadingConfig, setLoadingConfig] = useState(false);
   const [apartyno, setApartyno] = useState(() => localStorage.getItem("user_mobile") || "");
   const [bpartyno, setBpartyno] = useState("");
   const [referenceId, setReferenceId] = useState("");
@@ -33,12 +35,21 @@ export default function ClickToCallModal({
     setCpartyNumber("");
     setNotes("");
 
+    setLoadingConfig(true);
     cpaasService
       .getConfig()
       .then((cfg) => {
         if (cfg?.default_cli) setCli((prev) => prev || cfg.default_cli);
+        const savedAgents = Array.isArray(cfg?.ctc_agent_numbers)
+          ? cfg.ctc_agent_numbers.filter(Boolean)
+          : [];
+        setAgentNumbers(savedAgents);
+        if (savedAgents.length > 0) {
+          setApartyno((prev) => (savedAgents.includes(prev) ? prev : savedAgents[0]));
+        }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingConfig(false));
   }, [open, recipientPhone]);
 
   useEffect(() => {
@@ -210,17 +221,43 @@ export default function ClickToCallModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">A-Party (Agent Number) *</label>
-                  <input
-                    type="text"
-                    required
-                    value={apartyno}
-                    onChange={(e) => setApartyno(e.target.value)}
-                    placeholder="e.g. 98xxxxxx10"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  {loadingConfig && agentNumbers.length === 0 ? (
+                    <div className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-400">
+                      Loading saved agent numbers...
+                    </div>
+                  ) : agentNumbers.length > 0 ? (
+                    <select
+                      required
+                      value={apartyno}
+                      onChange={(e) => setApartyno(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {agentNumbers.map((num) => (
+                        <option key={num} value={num}>
+                          Agent: {num}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      value={apartyno}
+                      onChange={(e) => setApartyno(e.target.value)}
+                      placeholder="e.g. 9168608357"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">B-Party (Customer Number) *</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-600">B-Party (Customer Number) *</label>
+                    {recipientPhone && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                        Auto-filled
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     required
@@ -296,7 +333,7 @@ export default function ClickToCallModal({
                   className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg shadow-sm"
                 >
                   <FiPhone className="w-4 h-4" />
-                  {submitting ? "Dialing..." : "Initiate Call"}
+                  {submitting ? "Dialing..." : "Dial Now"}
                 </button>
               </div>
             </form>

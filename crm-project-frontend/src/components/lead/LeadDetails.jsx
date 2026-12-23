@@ -7,6 +7,7 @@ import { AiOutlineFileText } from "react-icons/ai";
 import axios from "axios";
 import Swal from "sweetalert2";
 import AddLeadFollowUpForm from "./AddLeadFollowUpForm";
+import ClickToCallModal from "../cpaas/ClickToCallModal";
 
 // Helper to generate dynamic ordinal labels (1st, 2nd, 3rd...)
 const getOrdinal = (n) => {
@@ -22,6 +23,7 @@ const LeadDetails = ({ open, onClose, leadId, baseApi, token, onCreateQuotation,
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("followups");
   const [showFollowUpForm, setShowFollowUpForm] = useState(false);
+  const [showCallModal, setShowCallModal] = useState(false);
   const [converting, setConverting] = useState(false);
 
   // Quotation tab state
@@ -279,6 +281,22 @@ const LeadDetails = ({ open, onClose, leadId, baseApi, token, onCreateQuotation,
                   className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 shadow-md transition-all text-sm ${lead.is_converted ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-[#00ac4f] hover:bg-[#009643] text-white"}`}>
                   <HiCheckCircle className="w-5 h-5" />
                   {converting ? "Converting..." : lead.is_converted ? "Already Converted ✓" : "Convert to Customer"}
+                </button>
+
+                {/* Click-to-Call Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const phone = lead.customer_contact || lead.contact_person_number || "";
+                    if (!phone) {
+                      Swal.fire({ icon: "warning", title: "No Contact", text: "No contact number available for this lead." });
+                      return;
+                    }
+                    setShowCallModal(true);
+                  }}
+                  className="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm text-sm transition-all cursor-pointer"
+                >
+                  <MdPhone className="w-5 h-5 text-white" /> Click-to-Call Customer
                 </button>
 
                 {/* Follow-up Button (only old form) */}
@@ -781,6 +799,22 @@ const LeadDetails = ({ open, onClose, leadId, baseApi, token, onCreateQuotation,
                   }
                 </button>
                 
+                {/* Click-to-Call Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const phone = lead.customer_contact || lead.contact_person_number || "";
+                    if (!phone) {
+                      Swal.fire({ icon: "warning", title: "No Contact", text: "No contact number available for this lead." });
+                      return;
+                    }
+                    setShowCallModal(true);
+                  }}
+                  className="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm text-sm transition-all cursor-pointer"
+                >
+                  <MdPhone className="w-5 h-5 text-white" /> Click-to-Call Customer
+                </button>
+
                 {/* Follow-up Button (only old form) */}
                 <button 
                   className="w-full py-3 bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm transition-all text-sm"
@@ -1269,6 +1303,16 @@ const LeadDetails = ({ open, onClose, leadId, baseApi, token, onCreateQuotation,
           baseApi={baseApi}
           leadId={leadId}
           onSuccess={handleFollowUpSuccess}
+        />
+      )}
+
+      {showCallModal && (
+        <ClickToCallModal
+          open={showCallModal}
+          onClose={() => setShowCallModal(false)}
+          recipientName={lead?.customer_name || lead?.contact_person_name || ""}
+          recipientPhone={lead?.customer_contact || lead?.contact_person_number || ""}
+          leadId={lead?.id || leadId}
         />
       )}
     </div>

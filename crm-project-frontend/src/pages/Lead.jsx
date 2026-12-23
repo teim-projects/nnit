@@ -603,21 +603,28 @@ export default function Lead() {
         <button
           onClick={(e) => {
             e.stopPropagation();
-            if (!row.customer_contact) {
-              Swal.fire({ icon: 'warning', title: 'No Contact', text: 'No contact number available' });
+            const phone =
+              row.customer_contact ||
+              row.contact_person_number ||
+              row.customer_details?.contact_number ||
+              row.customer?.contact_number ||
+              "";
+            if (!phone) {
+              Swal.fire({ icon: 'warning', title: 'No Contact', text: 'No contact number available for this lead.' });
               return;
             }
             setCallModalData({
               open: true,
               recipientName: row.customer_name || row.contact_person_name || "",
-              recipientPhone: row.customer_contact || "",
+              recipientPhone: phone,
               leadId: row.id,
             });
           }}
-          className="inline-flex items-center px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded-lg text-xs font-medium transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded-lg text-xs font-bold transition-colors"
           title="Click-to-Call (Vi CPaaS)"
         >
           <MdPhone className="w-3.5 h-3.5" />
+          <span>Call</span>
         </button>
 
         <button
