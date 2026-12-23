@@ -84,7 +84,7 @@ DEFAULT_MODULES = [
     "dashboard", "leads", "followups", "quotations", "products", 
     "customers", "designer_send", "design_drawings", "designer_queue",
     "amc", "services", "technicians", "accounts", "invoice", "reports",
-    "templates", "terms", "role_management"
+    "templates", "terms", "role_management", "cpaas"
 ]
 
 def get_default_permissions():

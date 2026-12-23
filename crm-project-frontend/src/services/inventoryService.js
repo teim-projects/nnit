@@ -783,6 +783,15 @@ export const InventoryService = {
     await api.delete(`/purchase-orders/${id}/`);
     return InventoryService.getPurchaseOrders();
   },
+  getPurchaseOrderPdfUrl: (id, { download = false } = {}) =>
+    `${INV_API}/purchase-orders/${id}/pdf/${download ? "?download=1" : ""}`,
+  fetchPurchaseOrderPdfBlob: async (id, { download = false } = {}) => {
+    const res = await api.get(`/purchase-orders/${id}/pdf/`, {
+      params: download ? { download: 1 } : {},
+      responseType: "blob"
+    });
+    return new Blob([res.data], { type: "application/pdf" });
+  },
 
   // ── Procurement: GRN (Goods Receipt Note) ──
   getGRNs: async () => {

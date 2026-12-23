@@ -18,7 +18,10 @@ import {
   Eye,
   Edit2,
   Trash2,
-  Star
+  Star,
+  Download,
+  ExternalLink,
+  Loader2
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { InventoryService } from "../../services/inventoryService";
@@ -59,6 +62,14 @@ export default function InventoryProcurement() {
   // View Details Modal State
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [viewItem, setViewItem] = useState(null);
+
+  // PO PDF Preview Modal State
+  const [poPdfModalOpen, setPoPdfModalOpen] = useState(false);
+  const [poPdfUrl, setPoPdfUrl] = useState("");
+  const [poPdfTitle, setPoPdfTitle] = useState("");
+  const [poPdfTarget, setPoPdfTarget] = useState(null);
+  const [poPdfLoadingId, setPoPdfLoadingId] = useState(null);
+  const [poPdfDownloadingId, setPoPdfDownloadingId] = useState(null);
 
   const todayISO = () => new Date().toISOString().split("T")[0];
 
@@ -464,6 +475,65 @@ export default function InventoryProcurement() {
   const handleView = (item) => {
     setViewItem(item);
     setViewModalOpen(true);
+  };
+
+  const closePoPdfModal = () => {
+    setPoPdfModalOpen(false);
+    if (poPdfUrl) {
+      URL.revokeObjectURL(poPdfUrl);
+    }
+    setPoPdfUrl("");
+    setPoPdfTitle("");
+    setPoPdfTarget(null);
+  };
+
+  const handleViewPoPdf = async (po) => {
+    if (!po?.id) return;
+    setPoPdfLoadingId(po.id);
+    try {
+      const blob = await InventoryService.fetchPurchaseOrderPdfBlob(po.id, { download: false });
+      const blobUrl = URL.createObjectURL(blob);
+      if (poPdfUrl) URL.revokeObjectURL(poPdfUrl);
+      setPoPdfUrl(blobUrl);
+      setPoPdfTitle(po.poNumber || `PO-${po.id}`);
+      setPoPdfTarget(po);
+      setPoPdfModalOpen(true);
+    } catch (err) {
+      console.error("Failed to open PO PDF:", err);
+      Swal.fire({
+        icon: "error",
+        title: "PDF Preview Failed",
+        text: err?.response?.data?.detail || "Could not load Purchase Order PDF. Please try again."
+      });
+    } finally {
+      setPoPdfLoadingId(null);
+    }
+  };
+
+  const handleDownloadPoPdf = async (po) => {
+    if (!po?.id) return;
+    setPoPdfDownloadingId(po.id);
+    try {
+      const blob = await InventoryService.fetchPurchaseOrderPdfBlob(po.id, { download: true });
+      const blobUrl = URL.createObjectURL(blob);
+      const safeName = (po.poNumber || `PO-${po.id}`).replace(/[\/\\]/g, "-");
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `${safeName}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch (err) {
+      console.error("Failed to download PO PDF:", err);
+      Swal.fire({
+        icon: "error",
+        title: "Download Failed",
+        text: err?.response?.data?.detail || "Could not download Purchase Order PDF. Please try again."
+      });
+    } finally {
+      setPoPdfDownloadingId(null);
+    }
   };
 
   // Delete Item
@@ -1044,6 +1114,32 @@ export default function InventoryProcurement() {
                               Receive GRN
                             </button>
                           )}
+                          <button
+                            onClick={() => handleViewPoPdf(po)}
+                            disabled={poPdfLoadingId === po.id}
+                            title="View PO PDF"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 font-semibold text-[10px] transition cursor-pointer disabled:opacity-60"
+                          >
+                            {poPdfLoadingId === po.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                            <span className="hidden xl:inline">View PDF</span>
+                          </button>
+                          <button
+                            onClick={() => handleDownloadPoPdf(po)}
+                            disabled={poPdfDownloadingId === po.id}
+                            title="Download PO PDF"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-semibold text-[10px] transition cursor-pointer disabled:opacity-60"
+                          >
+                            {poPdfDownloadingId === po.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                            <span className="hidden xl:inline">PDF</span>
+                          </button>
                           <button
                             onClick={() => handleView(po)}
                             title="View PO Details"
@@ -2698,25 +2794,121 @@ export default function InventoryProcurement() {
             </div>
 
             {/* View Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setViewModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setViewModalOpen(false);
-                  handleEdit(viewItem);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
-              >
-                <Edit2 className="w-3.5 h-3.5 text-slate-500" />
-                <span>Edit</span>
-              </button>
+            <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-2">
+                {activeTab === "pos" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleViewPoPdf(viewItem)}
+                      disabled={poPdfLoadingId === viewItem.id}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                    >
+                      {poPdfLoadingId === viewItem.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
+                      )}
+                      <span>View PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPoPdf(viewItem)}
+                      disabled={poPdfDownloadingId === viewItem.id}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                    >
+                      {poPdfDownloadingId === viewItem.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>Download PDF</span>
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setViewModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewModalOpen(false);
+                    handleEdit(viewItem);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Edit</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PO PDF Preview Modal */}
+      {poPdfModalOpen && poPdfUrl && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-5">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-orange-100 bg-orange-50/60 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-lg bg-orange-500 text-white shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-slate-900 truncate">
+                    Purchase Order PDF — {poPdfTitle}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {poPdfTarget?.vendorName || "Official Document"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={poPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Open Tab</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => poPdfTarget && handleDownloadPoPdf(poPdfTarget)}
+                  disabled={poPdfDownloadingId === poPdfTarget?.id}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                >
+                  {poPdfDownloadingId === poPdfTarget?.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={closePoPdfModal}
+                  title="Close Preview"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/80 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-100 p-2 sm:p-3 overflow-hidden">
+              <iframe
+                src={poPdfUrl}
+                title={`PO PDF ${poPdfTitle}`}
+                className="w-full h-full rounded-xl border border-slate-200 bg-white"
+              />
             </div>
           </div>
         </div>

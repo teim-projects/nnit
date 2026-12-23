@@ -45,6 +45,8 @@ class AMCContractViewSet(viewsets.ModelViewSet):
             'service_requests',
             'service_requests__assigned_technician',
             'terms',
+            'covered_parts',
+            'covered_parts__inventory_product',
         )
         .order_by('-updated_at', '-created_at')
     )

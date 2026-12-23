@@ -4,7 +4,8 @@ from django.db import transaction
 from django.utils import timezone
 from lead_management.serializers import CustomerSerializer
 from api.serializers import CustomUserDetailsSerializer
-from .models import AMCContract, AMCCycle, AMCStatus
+from decimal import Decimal, ROUND_HALF_UP
+from .models import AMCContract, AMCCycle, AMCCoveredPart, AMCStatus
 from .terms_models import AMCTermsMaster, AMCContractTerms, ensure_default_amc_terms
 
 User = get_user_model()
@@ -43,6 +44,19 @@ class SimpleServiceRequestSerializer(serializers.ModelSerializer):
         )
 
 
+class AMCCoveredPartSerializer(serializers.ModelSerializer):
+    inventory_product_sku = serializers.CharField(source="inventory_product.sku", read_only=True, allow_null=True)
+    inventory_product_name = serializers.CharField(source="inventory_product.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = AMCCoveredPart
+        fields = (
+            'id', 'inventory_product', 'inventory_product_sku', 'inventory_product_name',
+            'part_name', 'quantity', 'unit_price', 'total_price'
+        )
+        read_only_fields = ('id', 'total_price')
+
+
 class AMCContractSerializer(serializers.ModelSerializer):
     customer_details = CustomerSerializer(source="customer", read_only=True, allow_null=True)
     support_coordinator_details = CustomUserDetailsSerializer(
@@ -66,6 +80,7 @@ class AMCContractSerializer(serializers.ModelSerializer):
         allow_null=True
     )
     cycles = AMCCycleSerializer(many=True, read_only=True)
+    covered_parts = AMCCoveredPartSerializer(many=True, required=False)
     service_requests = serializers.SerializerMethodField()
     terms = serializers.SerializerMethodField()
     terms_ids = serializers.ListField(
@@ -103,6 +118,80 @@ class AMCContractSerializer(serializers.ModelSerializer):
         fields = "__all__"
         read_only_fields = ('id', 'contract_id', 'created_at', 'updated_at')
 
+    def _quantize_money(self, value):
+        return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    def _sync_covered_parts(self, amc, covered_parts_data):
+        if amc.amc_type != 'comprehensive':
+            amc.covered_parts.all().delete()
+            return Decimal("0.00")
+
+        if covered_parts_data is None:
+            existing_total = sum(
+                (Decimal(str(p.total_price or 0)) for p in amc.covered_parts.all()),
+                Decimal("0.00"),
+            )
+            return self._quantize_money(existing_total)
+
+        amc.covered_parts.all().delete()
+        parts_sum = Decimal("0.00")
+        for item in covered_parts_data:
+            part_name = str(item.get("part_name") or "").strip()
+            if not part_name:
+                continue
+            qty = Decimal(str(item.get("quantity") or 0))
+            price = Decimal(str(item.get("unit_price") or 0))
+            if qty <= 0 or price < 0:
+                continue
+            inv_prod = item.get("inventory_product") or None
+            part_obj = AMCCoveredPart.objects.create(
+                amc_contract=amc,
+                inventory_product=inv_prod,
+                part_name=part_name,
+                quantity=qty,
+                unit_price=price,
+            )
+            parts_sum += Decimal(str(part_obj.total_price or 0))
+
+        return self._quantize_money(parts_sum)
+
+    def _recalculate_totals(self, amc, base_service_provided, annual_value_provided):
+        if amc.amc_type == 'comprehensive':
+            parts_total = self._quantize_money(amc.parts_total)
+            if base_service_provided is not None:
+                base_amt = self._quantize_money(base_service_provided)
+            elif parts_total > 0:
+                base_amt = self._quantize_money(amc.base_service_amount)
+            else:
+                base_amt = self._quantize_money(annual_value_provided if annual_value_provided is not None else amc.annual_value)
+            computed_annual = self._quantize_money(base_amt + parts_total)
+            amc.base_service_amount = base_amt
+            amc.parts_total = parts_total
+            amc.annual_value = computed_annual
+        else:
+            final_annual = self._quantize_money(
+                annual_value_provided if annual_value_provided is not None
+                else (base_service_provided if base_service_provided is not None else amc.annual_value)
+            )
+            amc.base_service_amount = final_annual
+            amc.parts_total = Decimal("0.00")
+            amc.annual_value = final_annual
+
+        units = int(amc.units_count or 1)
+        if units < 1:
+            units = 1
+        amc.per_unit_rate = self._quantize_money(amc.base_service_amount / Decimal(units))
+
+        freq = (amc.payment_frequency or 'quarterly').lower()
+        visits_map = {'monthly': 12, 'half_yearly': 2, 'annual': 1, 'quarterly': 4}
+        total_visits = visits_map.get(freq, 4)
+        amc.per_visit_amount = self._quantize_money(amc.annual_value / Decimal(total_visits))
+
+        amc.save(update_fields=[
+            'base_service_amount', 'parts_total', 'annual_value',
+            'per_unit_rate', 'per_visit_amount', 'updated_at'
+        ])
+
     def _sync_contract_terms(self, amc, terms_ids):
         if terms_ids is None:
             return
@@ -127,6 +216,9 @@ class AMCContractSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         try:
             terms_ids = validated_data.pop("terms_ids", None)
+            covered_parts_data = validated_data.pop("covered_parts", None)
+            base_service_provided = validated_data.get("base_service_amount", None)
+            annual_value_provided = validated_data.get("annual_value", None)
             request = self.context.get("request")
             user = request.user if request and request.user.is_authenticated else None
             if user and "created_by" not in validated_data:
@@ -134,10 +226,13 @@ class AMCContractSerializer(serializers.ModelSerializer):
 
             start_date = validated_data.get("start_date")
             end_date = validated_data.get("end_date")
-            annual_value = validated_data.get("annual_value", 0.00)
             payment_frequency = validated_data.get("payment_frequency", "quarterly")
 
             amc = AMCContract.objects.create(**validated_data)
+
+            amc.parts_total = self._sync_covered_parts(amc, covered_parts_data)
+            self._recalculate_totals(amc, base_service_provided, annual_value_provided)
+            annual_value = amc.annual_value
 
             # Attach selected terms, or defaults when terms_ids is omitted
             if terms_ids is not None:
@@ -203,9 +298,17 @@ class AMCContractSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         terms_ids = validated_data.pop("terms_ids", None)
+        covered_parts_data = validated_data.pop("covered_parts", None)
+        base_service_provided = validated_data.get("base_service_amount", None)
+        annual_value_provided = validated_data.get("annual_value", None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
+
+        if covered_parts_data is not None or instance.amc_type != 'comprehensive':
+            instance.parts_total = self._sync_covered_parts(instance, covered_parts_data)
+        self._recalculate_totals(instance, base_service_provided, annual_value_provided)
+
         if terms_ids is not None:
             self._sync_contract_terms(instance, terms_ids)
 
@@ -216,8 +319,7 @@ class AMCContractSerializer(serializers.ModelSerializer):
                 active_cycle.start_date = validated_data["start_date"]
             if "end_date" in validated_data and validated_data["end_date"]:
                 active_cycle.end_date = validated_data["end_date"]
-            if "annual_value" in validated_data:
-                active_cycle.annual_value = validated_data["annual_value"]
+            active_cycle.annual_value = instance.annual_value
             if "payment_frequency" in validated_data:
                 active_cycle.payment_frequency = validated_data["payment_frequency"]
             active_cycle.save()

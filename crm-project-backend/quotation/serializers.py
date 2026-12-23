@@ -350,6 +350,7 @@ class SimpleQuotationItemSerializer(serializers.Serializer):
     installation_charges = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0, allow_null=True)
     cars = serializers.IntegerField(required=False, allow_null=True)
     car_capacity = serializers.IntegerField(required=False, allow_null=True)
+    calc_basis = serializers.ChoiceField(choices=["unit", "car"], required=False, default="unit")
 
 
 class SimpleQuotationSerializer(serializers.Serializer):
@@ -530,17 +531,25 @@ class SimpleQuotationSerializer(serializers.Serializer):
             else:
                 car_cap_val = getattr(product, 'car_capacity', 2) or 2
 
+            calc_basis = (item_data.get("calc_basis") or "unit").lower()
+            if calc_basis not in ("unit", "car"):
+                calc_basis = "unit"
+            multiplier = car_cap_val if calc_basis == "car" else qty
+
             product_data_snapshot = {
                 "id": product.id,
                 "name": product.product_name,
                 "sku": product.product_code or product.product_name,
                 "category": product.category.display_name,
                 "car_capacity": car_cap_val,
+                "total_cars": car_cap_val,
+                "calc_basis": calc_basis,
                 "load_capacity": float(getattr(product, 'load_capacity', 0) or 0),
             }
 
-            base_amount = qty * u_price
-            line_subtotal = base_amount + (qty * inst_charges)
+            base_amount = multiplier * u_price
+            inst_total = multiplier * inst_charges
+            line_subtotal = base_amount + inst_total
             gst_value = (line_subtotal * gst_percent) / 100
             total_with_gst = line_subtotal + gst_value
 
@@ -549,9 +558,9 @@ class SimpleQuotationSerializer(serializers.Serializer):
                 product_data=product_data_snapshot,
                 quantity=qty,
                 unit_price=u_price,
-                unit="NOS",
+                unit="CARS" if calc_basis == "car" else "NOS",
                 gst_percent=gst_percent,
-                mathadi_charges=inst_charges * qty,
+                mathadi_charges=inst_total,
                 transportation_charges=0,
                 description=desc,
                 hsn_sac="",

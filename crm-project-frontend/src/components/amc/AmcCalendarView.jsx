@@ -8,7 +8,11 @@ import {
   MdRemoveRedEye,
   MdClose,
   MdPerson,
-  MdAssignment
+  MdAssignment,
+  MdBuild,
+  MdFlag,
+  MdEventAvailable,
+  MdWarningAmber
 } from "react-icons/md";
 
 export default function AmcCalendarView({ baseApi, token, onViewContract }) {
@@ -41,6 +45,15 @@ export default function AmcCalendarView({ baseApi, token, onViewContract }) {
   useEffect(() => {
     fetchCalendarEvents();
   }, [baseApi, token]);
+
+  useEffect(() => {
+    if (!selectedEvent) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setSelectedEvent(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedEvent]);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -117,6 +130,89 @@ export default function AmcCalendarView({ baseApi, token, onViewContract }) {
       }
     } catch (e) {}
     return dateStr;
+  };
+
+  const formatWeekday = (dateStr) => {
+    if (!dateStr) return "";
+    try {
+      const parts = dateStr.split("T")[0].split("-");
+      if (parts.length === 3) {
+        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        return d.toLocaleDateString("en-IN", { weekday: "long" });
+      }
+    } catch (e) {}
+    return "";
+  };
+
+  const getEventTheme = (evt) => {
+    const typeText = (evt?.extendedProps?.type || "").toLowerCase();
+    if (typeText.includes("expir")) {
+      return {
+        header: "from-rose-50 via-pink-50/70 to-white border-rose-100/80",
+        iconWrap: "bg-white border-rose-100 text-rose-500",
+        dot: "bg-rose-400",
+        pill: "bg-rose-100/80 text-rose-700 border-rose-200/60",
+        dateBox: "bg-rose-50/55 border-rose-100",
+        dateIcon: "bg-white text-rose-500 border-rose-100",
+        dateText: "text-rose-900",
+        btn: "bg-rose-100 hover:bg-rose-200/80 text-rose-800 border-rose-200/80",
+        Icon: MdWarningAmber,
+      };
+    }
+    if (typeText.includes("renew")) {
+      return {
+        header: "from-amber-50 via-orange-50/70 to-white border-amber-100/80",
+        iconWrap: "bg-white border-amber-100 text-amber-500",
+        dot: "bg-amber-400",
+        pill: "bg-amber-100/80 text-amber-800 border-amber-200/60",
+        dateBox: "bg-amber-50/55 border-amber-100",
+        dateIcon: "bg-white text-amber-500 border-amber-100",
+        dateText: "text-amber-900",
+        btn: "bg-amber-100 hover:bg-amber-200/80 text-amber-800 border-amber-200/80",
+        Icon: MdEventAvailable,
+      };
+    }
+    if (typeText.includes("service visit") || typeText.includes("visit")) {
+      return {
+        header: "from-emerald-50 via-teal-50/70 to-white border-emerald-100/80",
+        iconWrap: "bg-white border-emerald-100 text-emerald-500",
+        dot: "bg-emerald-400",
+        pill: "bg-emerald-100/80 text-emerald-700 border-emerald-200/60",
+        dateBox: "bg-emerald-50/55 border-emerald-100",
+        dateIcon: "bg-white text-emerald-500 border-emerald-100",
+        dateText: "text-emerald-900",
+        btn: "bg-emerald-100 hover:bg-emerald-200/80 text-emerald-800 border-emerald-200/80",
+        Icon: MdEventAvailable,
+      };
+    }
+    return {
+      header: "from-sky-50 via-indigo-50/60 to-white border-indigo-100/80",
+      iconWrap: "bg-white border-indigo-100 text-indigo-500",
+      dot: "bg-indigo-400",
+      pill: "bg-indigo-100/80 text-indigo-700 border-indigo-200/60",
+      dateBox: "bg-indigo-50/45 border-indigo-100",
+      dateIcon: "bg-white text-indigo-500 border-indigo-100",
+      dateText: "text-slate-800",
+      btn: "bg-indigo-100 hover:bg-indigo-200/80 text-indigo-700 border-indigo-200/80",
+      Icon: MdCalendarMonth,
+    };
+  };
+
+  const getStatusBadgeStyle = (status) => {
+    const s = String(status || "").toLowerCase();
+    if (s === "completed") return { pill: "bg-emerald-50 text-emerald-700 border-emerald-200/70", dot: "bg-emerald-400" };
+    if (s === "in_progress") return { pill: "bg-indigo-50 text-indigo-700 border-indigo-200/70", dot: "bg-indigo-400" };
+    if (s === "assigned" || s === "allocated") return { pill: "bg-sky-50 text-sky-700 border-sky-200/70", dot: "bg-sky-400" };
+    if (s === "cancelled" || s === "expired") return { pill: "bg-rose-50 text-rose-700 border-rose-200/70", dot: "bg-rose-400" };
+    if (s === "on_hold") return { pill: "bg-slate-100 text-slate-600 border-slate-200/80", dot: "bg-slate-400" };
+    return { pill: "bg-amber-50 text-amber-700 border-amber-200/70", dot: "bg-amber-400" };
+  };
+
+  const formatStatusLabel = (status) => {
+    if (!status) return "";
+    return String(status)
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
   };
 
   return (
@@ -321,66 +417,150 @@ export default function AmcCalendarView({ baseApi, token, onViewContract }) {
       </div>
 
       {/* Event Details Popup Modal */}
-      {selectedEvent && (
-        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4 animate-fadeIn">
-            <div className="flex justify-between items-center border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                <MdCalendarMonth className="text-indigo-600" /> Event Details
-              </h3>
-              <button
-                onClick={() => setSelectedEvent(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <MdClose size={18} />
-              </button>
-            </div>
+      {selectedEvent && (() => {
+        const theme = getEventTheme(selectedEvent);
+        const ThemeIcon = theme.Icon;
+        const ext = selectedEvent.extendedProps || {};
+        const weekday = formatWeekday(selectedEvent.start);
+        const statusStyle = getStatusBadgeStyle(ext.status);
 
-            <div className="space-y-2 text-xs text-slate-700">
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Event Title</span>
-                <p className="font-extrabold text-slate-900 text-sm mt-0.5">{selectedEvent.title}</p>
-              </div>
+        return (
+          <div
+            className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[3px]"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSelectedEvent(null);
+            }}
+          >
+            <div className="bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.18)] w-full max-w-md overflow-hidden border border-slate-200/70 animate-fadeIn">
+              {/* Soft Pastel Header */}
+              <div className={`bg-gradient-to-br ${theme.header} border-b px-6 pt-5 pb-4 flex items-start justify-between gap-3`}>
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div className={`w-11 h-11 rounded-2xl border shadow-xs flex items-center justify-center shrink-0 mt-0.5 ${theme.iconWrap}`}>
+                    <ThemeIcon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-semibold tracking-wide ${theme.pill}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${theme.dot}`} />
+                      {ext.type || "AMC Event"}
+                    </span>
+                    <h3 className="text-[17px] font-bold text-slate-800 leading-snug mt-1.5 break-words">
+                      {selectedEvent.title}
+                    </h3>
+                  </div>
+                </div>
 
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Event Date</span>
-                <p className="font-bold text-indigo-700">📅 {formatDisplayDate(selectedEvent.start)}</p>
-              </div>
-
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Customer</span>
-                <p className="font-semibold text-slate-800">{selectedEvent.extendedProps?.customer || "—"}</p>
-              </div>
-
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Contract ID</span>
-                <p className="font-bold text-slate-800">{selectedEvent.extendedProps?.contract || "—"}</p>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-              <button
-                onClick={() => setSelectedEvent(null)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
-              >
-                Close
-              </button>
-              {selectedEvent.extendedProps?.contract_id_pk && (
                 <button
-                  onClick={() => {
-                    const cId = selectedEvent.extendedProps.contract_id_pk;
-                    setSelectedEvent(null);
-                    onViewContract?.(cId);
-                  }}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-xs"
+                  type="button"
+                  onClick={() => setSelectedEvent(null)}
+                  aria-label="Close event details"
+                  className="p-2 rounded-xl bg-white/90 hover:bg-slate-100 text-slate-400 hover:text-slate-700 border border-slate-200/70 shadow-2xs transition shrink-0"
                 >
-                  <MdRemoveRedEye size={14} /> View AMC
+                  <MdClose size={17} />
                 </button>
-              )}
+              </div>
+
+              {/* Clean Airy Body */}
+              <div className="px-6 py-5 bg-white space-y-4">
+                {/* Soft Pastel Date Banner */}
+                <div className={`rounded-2xl border px-4 py-3.5 flex items-center justify-between gap-3 ${theme.dateBox}`}>
+                  <div className="flex items-center gap-3">
+                    <div className={`w-9 h-9 rounded-xl border shadow-2xs flex items-center justify-center shrink-0 ${theme.dateIcon}`}>
+                      <MdCalendarMonth size={18} />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        Scheduled Date
+                      </span>
+                      <p className={`text-sm font-bold leading-tight mt-0.5 ${theme.dateText}`}>
+                        {formatDisplayDate(selectedEvent.start)}
+                      </p>
+                    </div>
+                  </div>
+                  {weekday && (
+                    <span className="text-[11px] font-semibold px-3 py-1 rounded-full bg-white text-slate-600 border border-slate-200/70 shadow-2xs shrink-0">
+                      {weekday}
+                    </span>
+                  )}
+                </div>
+
+                {/* Pastel Info Cards Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-sky-50/45 rounded-2xl border border-sky-100/90 p-3.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <MdPerson size={14} className="text-sky-500" />
+                      Customer
+                    </div>
+                    <p className="text-sm font-semibold text-slate-800 mt-1.5 break-words">
+                      {ext.customer || "—"}
+                    </p>
+                  </div>
+
+                  <div className="bg-violet-50/45 rounded-2xl border border-violet-100/90 p-3.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <MdAssignment size={14} className="text-violet-500" />
+                      Contract ID
+                    </div>
+                    <p className="text-sm font-bold text-violet-700 mt-1.5 tracking-tight">
+                      {ext.contract || "—"}
+                    </p>
+                  </div>
+
+                  {ext.product && (
+                    <div className="bg-teal-50/45 rounded-2xl border border-teal-100/90 p-3.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                        <MdBuild size={13} className="text-teal-500" />
+                        Product / System
+                      </div>
+                      <p className="text-[13px] font-semibold text-slate-700 mt-1.5 break-words">
+                        {ext.product}
+                      </p>
+                    </div>
+                  )}
+
+                  {ext.status && (
+                    <div className="bg-slate-50/80 rounded-2xl border border-slate-100 p-3.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                        <MdFlag size={13} className="text-slate-400" />
+                        Status
+                      </div>
+                      <div className="mt-2">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusStyle.pill}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot}`} />
+                          {formatStatusLabel(ext.status)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Soft Pastel Footer */}
+              <div className="bg-slate-50/70 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEvent(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold transition"
+                >
+                  Close
+                </button>
+                {ext.contract_id_pk && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cId = ext.contract_id_pk;
+                      setSelectedEvent(null);
+                      onViewContract?.(cId);
+                    }}
+                    className={`px-4 py-2 rounded-xl border text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs ${theme.btn}`}
+                  >
+                    <MdRemoveRedEye size={15} /> View AMC
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

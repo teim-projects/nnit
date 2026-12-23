@@ -22,6 +22,7 @@ import {
   IndianRupee,
   GitBranch,
   PlusSquare,
+  PhoneCall,
 } from "lucide-react";
 
 /* --------------------------------------------------------------------------
@@ -328,6 +329,13 @@ export const SIDEBAR_SECTIONS = [
         description: "Configure system email, WhatsApp, and SMS notification templates",
         icon: DocumentIcon,
         path: "/templates",
+      },
+      {
+        key: "cpaas",
+        label: "CPaaS Telephony",
+        description: "Vi CPaaS Click-to-Call, OBD Campaigns, Schema, Reports & Streaming",
+        icon: PhoneCall,
+        path: "/cpaas",
       },
       {
         key: "terms",

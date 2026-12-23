@@ -586,10 +586,16 @@ def simple_quotation_detail(request, pk):
         high_items = list(version.high_side_items.all())
         first_item = high_items[0] if high_items else None
         for h_item in high_items:
-            p_id = h_item.product_data.get("id") if h_item.product_data else None
-            p_name = h_item.product_data.get("name") if h_item.product_data else ""
+            p_data = h_item.product_data or {}
+            p_id = p_data.get("id")
+            p_name = p_data.get("name", "")
             qty = h_item.quantity or 1
-            inst_rate = (float(h_item.mathadi_charges) / qty) if (h_item.mathadi_charges and qty > 0) else 0.0
+            cars_val = p_data.get("total_cars") if "total_cars" in p_data else p_data.get("car_capacity")
+            calc_basis = (p_data.get("calc_basis") or ("car" if h_item.unit == "CARS" else "unit")).lower()
+            if calc_basis not in ("unit", "car"):
+                calc_basis = "unit"
+            multiplier = int(cars_val) if (calc_basis == "car" and cars_val and int(cars_val) > 0) else qty
+            inst_rate = (float(h_item.mathadi_charges) / multiplier) if (h_item.mathadi_charges and multiplier > 0) else 0.0
             items_list.append({
                 "id": h_item.id,
                 "parking_product_id": p_id,
@@ -599,7 +605,8 @@ def simple_quotation_detail(request, pk):
                 "installation_charges": inst_rate,
                 "description": h_item.description or "",
                 "line_total": float(h_item.base_amount or 0),
-                "cars": h_item.product_data.get("car_capacity") if (h_item.product_data and "car_capacity" in h_item.product_data) else None
+                "cars": cars_val,
+                "calc_basis": calc_basis,
             })
 
     data = {
@@ -752,17 +759,25 @@ def simple_quotation_update(request, pk):
         else:
             car_cap_val = (getattr(product, 'car_capacity', 2) or 2) if product else 2
 
+        calc_basis = (item_data.get("calc_basis") or "unit").lower()
+        if calc_basis not in ("unit", "car"):
+            calc_basis = "unit"
+        multiplier = car_cap_val if calc_basis == "car" else qty
+
         product_data_snapshot = {
             "id": product.id if product else None,
             "name": product.product_name if product else "Parking System",
             "sku": (product.product_code or product.product_name) if product else "PKG",
             "category": product.category.display_name if (product and product.category) else "",
             "car_capacity": car_cap_val,
+            "total_cars": car_cap_val,
+            "calc_basis": calc_basis,
             "load_capacity": float(getattr(product, 'load_capacity', 0) or 0) if product else 0,
         }
 
-        base_amount = qty * u_price
-        line_subtotal = base_amount + (qty * inst_charges)
+        base_amount = multiplier * u_price
+        inst_total = multiplier * inst_charges
+        line_subtotal = base_amount + inst_total
         gst_value = (line_subtotal * gst_percent) / 100
         total_with_gst = line_subtotal + gst_value
 
@@ -771,9 +786,9 @@ def simple_quotation_update(request, pk):
             product_data=product_data_snapshot,
             quantity=qty,
             unit_price=u_price,
-            unit="NOS",
+            unit="CARS" if calc_basis == "car" else "NOS",
             gst_percent=gst_percent,
-            mathadi_charges=inst_charges * qty,
+            mathadi_charges=inst_total,
             transportation_charges=0,
             description=desc,
             hsn_sac="",

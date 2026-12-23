@@ -337,6 +337,16 @@ export default function ContractDetailModal({
     : currentContract.amc_type_display || (currentContract.amc_type === "comprehensive" ? "Comprehensive" : "Non-Comprehensive");
 
   const annualVal = parseFloat(currentContract.annual_value || 0);
+  const baseServiceVal = parseFloat(currentContract.base_service_amount || 0);
+  const partsTotalVal = parseFloat(currentContract.parts_total || 0);
+  const gstPctVal = parseFloat(currentContract.gst_percent || 0);
+  const gstAmtVal = Math.round(((annualVal * gstPctVal) / 100) * 100) / 100;
+  const grandTotalVal = Math.round((annualVal + gstAmtVal) * 100) / 100;
+  const coveredPartsList = Array.isArray(currentContract.covered_parts) ? currentContract.covered_parts : [];
+  const showPartsBreakdown = currentContract.amc_type === "comprehensive" && (coveredPartsList.length > 0 || partsTotalVal > 0);
+  const effectiveBaseService = showPartsBreakdown
+    ? (baseServiceVal > 0 ? baseServiceVal : Math.max(0, annualVal - partsTotalVal))
+    : annualVal;
   const assignedTechName = currentContract.assigned_technician_details?.name || null;
   const locationText =
     currentContract.customer_details?.address ||
@@ -433,8 +443,22 @@ export default function ContractDetailModal({
                   </tr>
                   <tr className="bg-slate-50/70">
                     <td className="p-3 font-bold text-slate-500 border-r border-slate-200">Total Contract Amount</td>
-                    <td colSpan="3" className="p-3 font-black text-emerald-700 text-sm">
-                      ₹ {annualVal.toLocaleString("en-IN")}
+                    <td colSpan="3" className="p-3">
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                        <span className="font-black text-emerald-700 text-sm">
+                          ₹ {grandTotalVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        {showPartsBreakdown && (
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Base Service: ₹ {effectiveBaseService.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} + Parts: ₹ {partsTotalVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        )}
+                        {gstPctVal > 0 && (
+                          <span className="text-[11px] font-semibold text-indigo-700">
+                            (Sub Total ₹ {annualVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} + GST {gstPctVal}% ₹ {gstAmtVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   <tr>
@@ -503,6 +527,61 @@ export default function ContractDetailModal({
               </button>
             </div>
           </div>
+
+          {/* Covered Spare Parts Card (Comprehensive AMC) */}
+          {showPartsBreakdown && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                  <MdArticle className="text-indigo-600" /> Covered Spare Parts (Included in Comprehensive AMC)
+                </h3>
+                <span className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full font-bold">
+                  {coveredPartsList.length} {coveredPartsList.length === 1 ? "part" : "parts"} · ₹ {partsTotalVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
+                    <tr>
+                      <th className="p-3 w-12 text-center">#</th>
+                      <th className="p-3">Part Name</th>
+                      <th className="p-3 text-right w-24">Qty</th>
+                      <th className="p-3 text-right w-32">Unit Price (₹)</th>
+                      <th className="p-3 text-right w-36">Total (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {coveredPartsList.map((p, idx) => (
+                      <tr key={p.id || idx} className="hover:bg-slate-50">
+                        <td className="p-3 text-center text-slate-500 font-semibold">{idx + 1}</td>
+                        <td className="p-3 font-bold text-slate-800">
+                          {p.part_name}
+                          {p.inventory_product_sku && (
+                            <span className="ml-2 text-[10px] font-semibold text-slate-400">({p.inventory_product_sku})</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right font-medium text-slate-700">{parseFloat(p.quantity || 0)}</td>
+                        <td className="p-3 text-right font-medium text-slate-700">
+                          ₹ {parseFloat(p.unit_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right font-bold text-slate-900">
+                          ₹ {parseFloat(p.total_price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-indigo-50/60 border-t border-indigo-100 font-bold text-indigo-900">
+                    <tr>
+                      <td colSpan={4} className="p-3 text-right">Total Covered Parts</td>
+                      <td className="p-3 text-right font-extrabold">
+                        ₹ {partsTotalVal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Service Visits Card */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6">

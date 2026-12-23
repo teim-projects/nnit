@@ -184,12 +184,45 @@ def _build_simple_quotation_context(quotation, version):
         qty = int(item.quantity or 0)
         unit_price = Decimal(str(item.unit_price or 0))
         inst_total = Decimal(str(getattr(item, 'mathadi_charges', None) or 0))
-        inst_per_system = (inst_total / Decimal(qty)).quantize(Decimal('0.01')) if qty > 0 else inst_total
+
+        # Car capacity calculation: prefer explicit total_cars snapshot (exact user entry),
+        # otherwise fall back to legacy car_capacity * qty
+        p_data = item.product_data or {}
+        explicit_total_cars = p_data.get('total_cars')
+        car_capacity = p_data.get('car_capacity') or p_data.get('capacity') or 0
+
+        if not explicit_total_cars and not car_capacity and p_data.get('id'):
+            try:
+                from parking_products.models import ParkingProduct
+                p_obj = ParkingProduct.objects.filter(id=p_data.get('id')).first()
+                if p_obj and p_obj.car_capacity:
+                    car_capacity = p_obj.car_capacity
+            except Exception:
+                pass
+
+        if explicit_total_cars is not None and str(explicit_total_cars).isdigit() and int(explicit_total_cars) > 0:
+            total_cars_num = int(explicit_total_cars)
+        else:
+            if not car_capacity:
+                car_capacity = 2
+            try:
+                total_cars_num = int(car_capacity) * qty
+            except Exception:
+                total_cars_num = qty * 2
+
+        total_cars = f"{total_cars_num} Cars"
+
+        calc_basis = (p_data.get('calc_basis') or ('car' if getattr(item, 'unit', '') == 'CARS' else 'unit')).lower()
+        if calc_basis not in ('unit', 'car'):
+            calc_basis = 'unit'
+        multiplier = total_cars_num if (calc_basis == 'car' and total_cars_num > 0) else qty
+
+        inst_per_system = (inst_total / Decimal(multiplier)).quantize(Decimal('0.01')) if multiplier > 0 else inst_total
 
         base_amt = Decimal(str(getattr(item, 'base_amount', None) or 0))
         gst_amt = Decimal(str(getattr(item, 'gst_amount', None) or 0))
 
-        expected_without_inst = Decimal(qty) * unit_price
+        expected_without_inst = Decimal(multiplier) * unit_price
         expected_with_inst = expected_without_inst + inst_total
 
         # Line item basic total (before GST) includes product price + total installation
@@ -200,29 +233,6 @@ def _build_simple_quotation_context(quotation, version):
                 line_total_basic = base_amt
         else:
             line_total_basic = expected_with_inst
-
-        # Car capacity calculation: check snapshot, master product, or default to 2 cars/unit
-        car_capacity = 0
-        if item.product_data:
-            car_capacity = item.product_data.get('car_capacity') or item.product_data.get('capacity') or 0
-
-        if not car_capacity and item.product_data and item.product_data.get('id'):
-            try:
-                from parking_products.models import ParkingProduct
-                p_obj = ParkingProduct.objects.filter(id=item.product_data.get('id')).first()
-                if p_obj and p_obj.car_capacity:
-                    car_capacity = p_obj.car_capacity
-            except Exception:
-                pass
-
-        if not car_capacity:
-            car_capacity = 2
-
-        try:
-            total_cars_num = int(car_capacity) * qty
-            total_cars = f"{total_cars_num} Cars"
-        except Exception:
-            total_cars = f"{qty * 2} Cars"
 
         # Load capacity lookup and formatting (e.g. 2.5 Ton Capacity / 2 Ton Capacity)
         load_cap = 0
@@ -272,6 +282,7 @@ def _build_simple_quotation_context(quotation, version):
             'installation': inst_per_system,
             'installation_fmt': inst_fmt,
             'cars': total_cars,
+            'calc_basis': calc_basis,
             'total': line_total_basic,
             'total_fmt': _fmt_inr(line_total_basic),
         })

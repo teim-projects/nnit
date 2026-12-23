@@ -208,11 +208,11 @@ export default function AmcTermsSelector({
   const displayCount = amcId && contractTerms.length > 0 ? contractTerms.length : selectedTerms.length;
 
   return (
-    <div className="bg-slate-50 rounded-lg border border-slate-200 p-4">
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-bold text-slate-800">AMC Terms &amp; Conditions</h3>
-          <span className="px-2 py-0.5 bg-blue-100 text-blue-800 text-xs font-semibold rounded-full">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">AMC Terms &amp; Conditions</h3>
+          <span className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold rounded-full">
             {displayCount} selected
           </span>
         </div>

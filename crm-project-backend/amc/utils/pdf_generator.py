@@ -145,12 +145,45 @@ def build_amc_pdf_context(contract):
     if units_count < 1:
         units_count = 1
 
-    annual_val = Decimal(str(contract.annual_value or 0))
-    per_unit_rate = Decimal(str(contract.per_unit_rate or 0))
-    if per_unit_rate <= 0 and annual_val > 0:
-        per_unit_rate = annual_val / Decimal(units_count)
+    amc_type = (contract.amc_type or "non_comprehensive").lower()
+    covered_parts_qs = (
+        list(contract.covered_parts.all().order_by("id"))
+        if amc_type == "comprehensive" and getattr(contract, "pk", None)
+        else []
+    )
+    covered_parts_ctx = []
+    parts_total = Decimal("0.00")
+    for idx, part in enumerate(covered_parts_qs, start=1):
+        p_qty = Decimal(str(part.quantity or 0))
+        p_unit = Decimal(str(part.unit_price or 0))
+        p_total = Decimal(str(part.total_price or 0))
+        if p_total <= 0 and p_qty > 0 and p_unit > 0:
+            p_total = p_qty * p_unit
+        parts_total += p_total
+        qty_display = int(p_qty) if p_qty == int(p_qty) else p_qty
+        covered_parts_ctx.append({
+            "index": idx,
+            "part_name": part.part_name,
+            "qty_fmt": str(qty_display),
+            "unit_price_fmt": _fmt_inr(p_unit),
+            "total_price_fmt": _fmt_inr(p_total),
+        })
 
-    subtotal = annual_val if annual_val > 0 else (per_unit_rate * Decimal(units_count))
+    annual_val = Decimal(str(contract.annual_value or 0))
+    base_service_val = Decimal(str(getattr(contract, "base_service_amount", 0) or 0))
+    if covered_parts_ctx:
+        if base_service_val <= 0 and annual_val >= parts_total:
+            base_service_val = annual_val - parts_total
+        subtotal = base_service_val + parts_total
+        equipment_row_amount = base_service_val
+        per_unit_rate = (base_service_val / Decimal(units_count)) if base_service_val > 0 else Decimal("0.00")
+    else:
+        per_unit_rate = Decimal(str(contract.per_unit_rate or 0))
+        if per_unit_rate <= 0 and annual_val > 0:
+            per_unit_rate = annual_val / Decimal(units_count)
+        subtotal = annual_val if annual_val > 0 else (per_unit_rate * Decimal(units_count))
+        equipment_row_amount = subtotal
+
     gst_pct = Decimal(str(contract.gst_percent or 0))
     if gst_pct > 0:
         gst_amount = (subtotal * gst_pct) / Decimal("100")
@@ -165,7 +198,6 @@ def build_amc_pdf_context(contract):
         gst_amount_fmt = "Nill"
         tax_label = "Including tax"
 
-    amc_type = (contract.amc_type or "non_comprehensive").lower()
     if amc_type == "comprehensive":
         title_line1 = "AGREEMENT FOR COMPREHENSIVE"
         title_line2 = "MAINTENANCE"
@@ -252,6 +284,9 @@ def build_amc_pdf_context(contract):
         "start_date_str": _format_ordinal_date(start_date),
         "end_date_str": _format_ordinal_date(end_date),
         "per_unit_rate_fmt": _fmt_inr(per_unit_rate).replace(".00", ""),
+        "equipment_row_amount_fmt": _fmt_inr(equipment_row_amount),
+        "covered_parts": covered_parts_ctx,
+        "parts_total_fmt": _fmt_inr(parts_total),
         "subtotal_fmt": _fmt_inr(subtotal),
         "gst_row_label": gst_row_label,
         "gst_amount_fmt": gst_amount_fmt,

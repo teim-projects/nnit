@@ -4,12 +4,13 @@ import TableView from "../components/TableView";
 import Swal from "sweetalert2";
 import { useModulePermissions } from "../hooks/useAuth";
 import { IoLogoWhatsapp } from "react-icons/io5";
-import { MdEmail, MdDelete, MdRemoveRedEye, MdAdd, MdEdit, MdFileUpload } from "react-icons/md";
+import { MdEmail, MdDelete, MdRemoveRedEye, MdAdd, MdEdit, MdFileUpload, MdPhone } from "react-icons/md";
 
 const AddCustomerForm = lazy(() => import("../components/customers/AddCustomerForm"));
 const CustomerDetails = lazy(() => import("../components/customers/CustomerDetails"));
 const BulkImportModal = lazy(() => import("../components/BulkImportModal"));
 const SendEmailModal = lazy(() => import("../components/SendEmailModal"));
+const ClickToCallModal = lazy(() => import("../components/cpaas/ClickToCallModal"));
 
 export default function Customer() {
   const BASE_API = import.meta.env.VITE_BASE_API_URL;
@@ -41,6 +42,7 @@ export default function Customer() {
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [emailModalData, setEmailModalData] = useState({});
+  const [callModalData, setCallModalData] = useState({ open: false, recipientName: "", recipientPhone: "", customerId: null });
 
   const token = useMemo(() => (
     localStorage.getItem("access") ||
@@ -196,6 +198,26 @@ export default function Customer() {
 
     return (
       <div className="flex items-center justify-center gap-1">
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!row.contact_number) {
+              Swal.fire({ icon: 'warning', title: 'No Contact', text: 'No contact number available' });
+              return;
+            }
+            setCallModalData({
+              open: true,
+              recipientName: row.name || "",
+              recipientPhone: row.contact_number || "",
+              customerId: row.id,
+            });
+          }}
+          className="inline-flex items-center px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded-lg text-xs font-medium transition-colors"
+          title="Click-to-Call (Vi CPaaS)"
+        >
+          <MdPhone className="w-3.5 h-3.5" />
+        </button>
+
         <button
           onClick={handleWhatsApp}
           className="inline-flex items-center px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-medium transition-colors"
@@ -369,6 +391,18 @@ export default function Customer() {
             initialChannel={emailModalData.initialChannel || "email"}
             baseApi={BASE_API}
             token={token}
+          />
+        </Suspense>
+      )}
+
+      {callModalData.open && (
+        <Suspense fallback={null}>
+          <ClickToCallModal
+            open={callModalData.open}
+            onClose={() => setCallModalData({ open: false, recipientName: "", recipientPhone: "", customerId: null })}
+            recipientName={callModalData.recipientName}
+            recipientPhone={callModalData.recipientPhone}
+            customerId={callModalData.customerId}
           />
         </Suspense>
       )}

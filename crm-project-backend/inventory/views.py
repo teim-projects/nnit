@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.db import transaction
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
@@ -150,6 +151,29 @@ class PurchaseOrderViewSet(BaseInventoryViewSet):
     queryset = PurchaseOrder.objects.all().select_related('vendor', 'warehouse').prefetch_related('items__product').order_by('-created_at')
     serializer_class = PurchaseOrderSerializer
     filterset_fields = ['status', 'vendor', 'warehouse']
+
+    @action(detail=True, methods=['get'], url_path='pdf')
+    def pdf(self, request, pk=None):
+        """Generate Purchase Order PDF for inline preview or file download."""
+        from .utils.po_pdf_generator import generate_po_pdf
+
+        po = self.get_object()
+        try:
+            pdf_bytes = generate_po_pdf(po, base_url=request.build_absolute_uri('/'))
+        except Exception as exc:
+            return Response(
+                {'detail': f'Failed to generate PO PDF: {exc}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        is_download = str(request.query_params.get('download', '')).lower() in ('1', 'true', 'yes')
+        disposition = 'attachment' if is_download else 'inline'
+        safe_po_no = (po.po_number or f'PO-{po.id}').replace('/', '-').replace('\\', '-')
+        filename = f'{safe_po_no}.pdf'
+
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+        return response
 
 
 class GoodsReceiptNoteViewSet(BaseInventoryViewSet):

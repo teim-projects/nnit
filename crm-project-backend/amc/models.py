@@ -53,6 +53,18 @@ class AMCContract(models.Model):
         default=0.00,
         verbose_name="Annual Value (₹)"
     )
+    base_service_amount = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="Base Service Amount (₹)"
+    )
+    parts_total = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="Covered Parts Total (₹)"
+    )
     payment_frequency = models.CharField(
         max_length=50,
         choices=PaymentFrequency.choices,
@@ -656,3 +668,62 @@ class AMCRenewal(models.Model):
 
 
 from .terms_models import AMCTermsMaster, AMCContractTerms  # noqa: E402,F401
+
+
+class AMCCoveredPart(models.Model):
+    """
+    Spare parts included/covered under a Comprehensive AMC contract.
+    Informational + pricing breakdown only (does not deduct warehouse stock).
+    """
+    amc_contract = models.ForeignKey(
+        AMCContract,
+        on_delete=models.CASCADE,
+        related_name='covered_parts',
+        verbose_name="AMC Contract"
+    )
+    inventory_product = models.ForeignKey(
+        'inventory.InventoryProduct',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='amc_covered_parts',
+        verbose_name="Inventory Product"
+    )
+    part_name = models.CharField(max_length=255, verbose_name="Part Name")
+    quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=1.00,
+        verbose_name="Quantity"
+    )
+    unit_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="Unit Price (₹)"
+    )
+    total_price = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        default=0.00,
+        verbose_name="Total Price (₹)"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        from decimal import Decimal, ROUND_HALF_UP
+        qty = Decimal(str(self.quantity or 0))
+        price = Decimal(str(self.unit_price or 0))
+        self.total_price = (qty * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        contract_id = self.amc_contract.contract_id if self.amc_contract else "AMC"
+        return f"{contract_id} - {self.part_name} ({self.quantity} × ₹{self.unit_price})"
+
+    class Meta:
+        db_table = 'amc_covered_parts'
+        ordering = ['id']
+        verbose_name = "AMC Covered Part"
+        verbose_name_plural = "AMC Covered Parts"
