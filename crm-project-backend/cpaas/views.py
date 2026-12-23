@@ -31,23 +31,38 @@ def _handle_cpaas_call(fn):
     try:
         return fn()
     except CpaasClientError as exc:
+        # Never forward an upstream provider 401 to the browser — axios treats 401 as CRM JWT expiry and logs the user out.
+        http_status = (
+            status.HTTP_502_BAD_GATEWAY
+            if exc.status_code == status.HTTP_401_UNAUTHORIZED
+            else (exc.status_code if 400 <= exc.status_code <= 599 else status.HTTP_502_BAD_GATEWAY)
+        )
         return Response(
             {
                 "detail": exc.message,
+                "upstream_status": exc.status_code,
                 "upstream_response": exc.response_data,
             },
-            status=exc.status_code if 400 <= exc.status_code <= 599 else status.HTTP_502_BAD_GATEWAY,
+            status=http_status,
         )
 
 
 def _relay_response(upstream_status: int, data: Any, extra: Dict[str, Any] = None) -> Response:
-    http_status = upstream_status if 200 <= upstream_status < 600 else 200
+    # Never forward an upstream provider 401 to the browser — axios treats 401 as CRM JWT expiry and logs the user out.
+    if upstream_status == status.HTTP_401_UNAUTHORIZED:
+        http_status = status.HTTP_502_BAD_GATEWAY
+    else:
+        http_status = upstream_status if 200 <= upstream_status < 600 else 200
     if isinstance(data, dict):
         body = dict(data)
+        if upstream_status == status.HTTP_401_UNAUTHORIZED:
+            body.setdefault("upstream_status", upstream_status)
         if extra:
             body.update(extra)
         return Response(body, status=http_status)
     body = {"result": data}
+    if upstream_status == status.HTTP_401_UNAUTHORIZED:
+        body["upstream_status"] = upstream_status
     if extra:
         body.update(extra)
     return Response(body, status=http_status)

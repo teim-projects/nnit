@@ -22,12 +22,23 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: try refreshing token on 401 before logging out
+// Response interceptor: try refreshing token on CRM 401 before logging out
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response && error.response.status === 401 && originalRequest && !originalRequest._retry) {
+    const isUpstreamError = Boolean(
+      error.response?.data &&
+      (error.response.data.upstream_response !== undefined ||
+        error.response.data.upstream_status !== undefined)
+    );
+    if (
+      error.response &&
+      error.response.status === 401 &&
+      !isUpstreamError &&
+      originalRequest &&
+      !originalRequest._retry
+    ) {
       originalRequest._retry = true;
       const newToken = await refreshAccessToken(import.meta.env.VITE_BASE_API_URL);
       if (newToken) {
