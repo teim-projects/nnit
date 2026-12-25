@@ -1,0 +1,188 @@
+
+import React, { useEffect, useState } from "react";
+import api from "../utils/axios";
+
+const CustomerIntelligence = () => {
+  const [dashboard, setDashboard] = useState(null);
+  const [customers, setCustomers] = useState([]);
+  const [clusters, setClusters] = useState(null);
+  const [recommendations, setRecommendations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const [dashboardRes, customersRes, clustersRes, recommendationsRes] =
+          await Promise.all([
+            api.get("/api/customer-intelligence/dashboard/"),
+            api.get("/api/customer-intelligence/customers/"),
+            api.get("/api/customer-intelligence/clusters/"),
+            api.get("/api/customer-intelligence/recommendations/"),
+          ]);
+
+        setDashboard(dashboardRes.data);
+        setCustomers(
+          Array.isArray(customersRes.data)
+            ? customersRes.data
+            : customersRes.data.results || customersRes.data.customers || []
+        );
+        setClusters(clustersRes.data);
+        setRecommendations(
+          Array.isArray(recommendationsRes.data)
+            ? recommendationsRes.data
+            : recommendationsRes.data.results ||
+                recommendationsRes.data.recommendations ||
+                []
+        );
+      } catch (err) {
+        console.error("Customer Intelligence API error:", err);
+        setError(
+          err.response?.data?.detail ||
+            "Unable to load Customer Intelligence data. Please check your login and backend."
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
+  }, []);
+
+  if (loading) {
+    return <div className="p-8 text-center">Loading Customer Intelligence...</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="p-8">
+        <h2 className="text-xl font-semibold text-red-600">Unable to load data</h2>
+        <p className="mt-2">{error}</p>
+      </div>
+    );
+  }
+
+  const totalCustomers =
+    dashboard?.total_customers ?? dashboard?.total ?? customers.length;
+
+  const segmentData =
+    dashboard?.segment_distribution || dashboard?.segments || {};
+
+  const clusterProfiles =
+    clusters?.profiles || clusters?.cluster_profiles || [];
+
+  return (
+    <div className="p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-800">
+          Customer Intelligence
+        </h1>
+        <p className="text-sm text-gray-500 mt-1">
+          Customer segmentation, cluster analysis and actionable recommendations
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white rounded-xl shadow p-5">
+          <p className="text-sm text-gray-500">Total Customers</p>
+          <h2 className="text-3xl font-bold mt-2">{totalCustomers}</h2>
+        </div>
+
+        <div className="bg-white rounded-xl shadow p-5">
+          <p className="text-sm text-gray-500">ML Clusters</p>
+          <h2 className="text-3xl font-bold mt-2">
+            {clusterProfiles.length || clusters?.total_clusters || 0}
+          </h2>
+        </div>
+
+        <div className="bg-white rounded-xl shadow p-5">
+          <p className="text-sm text-gray-500">Recommendations</p>
+          <h2 className="text-3xl font-bold mt-2">
+            {recommendations.length}
+          </h2>
+        </div>
+      </div>
+
+      <section className="bg-white rounded-xl shadow p-5">
+        <h2 className="text-lg font-semibold mb-4">Customer Segment Distribution</h2>
+        {Object.keys(segmentData).length === 0 ? (
+          <p className="text-gray-500">No segment data available.</p>
+        ) : (
+          <div className="space-y-3">
+            {Object.entries(segmentData).map(([segment, count]) => (
+              <div key={segment}>
+                <div className="flex justify-between text-sm mb-1">
+                  <span>{segment}</span>
+                  <span className="font-semibold">{count}</span>
+                </div>
+                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 rounded-full"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (Number(count) / Math.max(1, totalCustomers)) * 100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white rounded-xl shadow p-5">
+        <h2 className="text-lg font-semibold mb-4">Customer Cluster Profiles</h2>
+        <pre className="text-xs overflow-auto bg-gray-50 p-3 rounded">
+          {JSON.stringify(clusterProfiles, null, 2)}
+        </pre>
+      </section>
+
+      <section className="bg-white rounded-xl shadow p-5">
+        <h2 className="text-lg font-semibold mb-4">Customer Recommendations</h2>
+        <pre className="text-xs overflow-auto bg-gray-50 p-3 rounded max-h-80">
+          {JSON.stringify(recommendations.slice(0, 10), null, 2)}
+        </pre>
+      </section>
+
+      <section className="bg-white rounded-xl shadow p-5">
+        <h2 className="text-lg font-semibold mb-4">Customer Records</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="p-3">Customer</th>
+                <th className="p-3">Segment</th>
+                <th className="p-3">Cluster</th>
+                <th className="p-3">Leads</th>
+                <th className="p-3">Follow-ups</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.slice(0, 15).map((customer) => (
+                <tr key={customer.id} className="border-t">
+                  <td className="p-3">{customer.name || customer.customer_name || `Customer ${customer.id}`}</td>
+                  <td className="p-3">{customer.segment || "-"}</td>
+                  <td className="p-3">{customer.cluster ?? "-"}</td>
+                  <td className="p-3">{customer.lead_count ?? "-"}</td>
+                  <td className="p-3">{customer.followup_count ?? "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p className="text-xs text-gray-500">
+        RFM revenue analysis is pending verification of a genuine transaction
+        source. No quotation or service-cost values are treated as realized revenue.
+      </p>
+    </div>
+  );
+};
+
+export default CustomerIntelligence;

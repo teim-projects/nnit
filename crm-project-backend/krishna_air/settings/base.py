@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     'lead_management',
     'product_management',
     'quotation',
+    'customer_intelligence',
     
     # 'inventory',  # Temporarily disabled - module removed
     'amc',

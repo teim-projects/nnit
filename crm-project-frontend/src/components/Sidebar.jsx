@@ -188,6 +188,7 @@ export default function Sidebar({ onNavigate }) {
         label: "INTELLIGENCE",
         children: [
           { key: "reports", label: "Report & Analysis", icon: ReportIcon, path: "/reports" },
+          { key: "customer_intelligence", label: "Customer Intelligence", icon: UserIcon, path: "/customer-intelligence" },
         ],
       },
       {
