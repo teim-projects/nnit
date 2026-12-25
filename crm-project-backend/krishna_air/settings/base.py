@@ -68,18 +68,18 @@ INSTALLED_APPS = [
     'django.contrib.humanize',
 
 
-    # My apps
-    'api',
-    'lead_management',
-    'product_management',
-    'quotation',
-    'customer_intelligence',
-    
-    'inventory',
-    'amc',
-    'parking_products',
-    'service_management',
-    'cpaas',
+   # My apps
+'api',
+'lead_management',
+'product_management',
+'quotation',
+'customer_intelligence',
+'inventory',
+'amc',
+'parking_products',
+'service_management',
+'cpaas',
+
 ] 
 
 SITE_ID = 1
@@ -184,16 +184,22 @@ AUTHENTICATION_BACKENDS = [
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 def get_database_config():
     import socket
+
     use_sqlite = os.getenv("USE_SQLITE", "false").lower() == "true"
-    conn_max_age = int(os.getenv("CONN_MAX_AGE", os.getenv("DB_CONN_MAX_AGE", "60")))
+    conn_max_age = int(
+        os.getenv("CONN_MAX_AGE", os.getenv("DB_CONN_MAX_AGE", "60"))
+    )
+
     if not use_sqlite:
         host = os.getenv("DB_HOST", "localhost")
         port = int(os.getenv("DB_PORT", 3306))
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(0.8)
+
         try:
             s.connect((host, port))
             s.close()
+
             return {
                 "ENGINE": "django.db.backends.mysql",
                 "NAME": os.getenv("DB_NAME", "nnit_db"),
@@ -204,15 +210,17 @@ def get_database_config():
                 "CONN_MAX_AGE": conn_max_age,
                 "CONN_HEALTH_CHECKS": True,
             }
+
         except Exception:
             s.close()
-    
-    # Graceful fallback to SQLite when MySQL is not running locally
+
+    # Graceful fallback to SQLite when MySQL is unavailable
     return {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
         "CONN_MAX_AGE": int(os.getenv("SQLITE_CONN_MAX_AGE", "0")),
     }
+
 
 DATABASES = {
     "default": get_database_config()

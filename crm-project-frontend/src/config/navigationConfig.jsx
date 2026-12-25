@@ -1,6 +1,11 @@
 import React from "react";
 import {
   LayoutDashboard,
+  BrainCircuit,
+  TrendingUp as TrendingUpIcon,
+  FileCheck,
+  UserRoundX,
+  Gem,
   Box,
   Tag,
   Scale,
@@ -310,6 +315,7 @@ export const SIDEBAR_SECTIONS = [
         icon: ReportIcon,
         path: "/reports",
       },
+
       {
         key: "inventory_dashboard",
         label: "Inventory Dashboard",
@@ -318,12 +324,25 @@ export const SIDEBAR_SECTIONS = [
         path: "/inventory-intelligence",
       },
       {
-  key: "customer_intelligence",
-  label: "Customer Intelligence",
-  description: "Customer segmentation, profiling, and recommendations",
-  icon: BarChart3,
-  path: "/customer-intelligence",
-},
+        key: "customer_intelligence",
+        label: "Customer Intelligence",
+        description: "Customer segmentation, profiling, and recommendations",
+        icon: BarChart3,
+        path: "/customer-intelligence",
+      },
+      {
+        key: "ai_analytics",
+        label: "AI Analytics",
+        description: "Lead conversion, quotation conversion, customer churn, and lifetime value insights",
+        icon: BarChart3,
+        path: "/ai-analytics/leads",
+        subItems: [
+          { key: "ai_lead_conversion", label: "Lead Conversion Prediction", path: "/ai-analytics/leads", icon: TrendingUp },
+          { key: "ai_quotation_conversion", label: "Quotation Conversion Prediction", path: "/ai-analytics/quotations", icon: FileText },
+          { key: "ai_customer_churn", label: "Customer Churn Analysis", path: "/ai-analytics/churn", icon: UserIcon },
+          { key: "ai_customer_clv", label: "Customer Lifetime Value (CLV)", path: "/ai-analytics/clv", icon: IndianRupee },
+        ],
+      },
     ],
   },
   {

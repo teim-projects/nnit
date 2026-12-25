@@ -55,7 +55,7 @@ urlpatterns = [
     path('api/inventory/', include('inventory.urls')),
     path('inventory/', include('inventory.urls')),
     path('api/cpaas/', include('cpaas.urls')),
-    # Exact Customer Routing API - Route Lookup path (no redirect on POST)
+    # Exact Customer Routing API - Route Lookup path
     path('route/lookup', RouteLookupView.as_view(), name='route-lookup'),
     path('route/lookup/', RouteLookupView.as_view(), name='route-lookup-slash'),
 ]
