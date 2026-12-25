@@ -317,6 +317,13 @@ export const SIDEBAR_SECTIONS = [
         icon: LayoutDashboard,
         path: "/inventory-intelligence",
       },
+      {
+  key: "customer_intelligence",
+  label: "Customer Intelligence",
+  description: "Customer segmentation, profiling, and recommendations",
+  icon: BarChart3,
+  path: "/customer-intelligence",
+},
     ],
   },
   {

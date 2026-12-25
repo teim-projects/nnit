@@ -20,6 +20,7 @@ const ForgotPassword       = lazy(() => import("./components/ForgotPassword"));
 const ResetPasswordConfirm = lazy(() => import("./components/ResetPasswordConfirm"));
 const Accounts             = lazy(() => import("./pages/Accounts"));
 const Customer             = lazy(() => import("./pages/Customer"));
+const CustomerIntelligence = lazy(() => import("./pages/CustomerIntelligence"));
 const Lead                 = lazy(() => import("./pages/Lead"));
 const Quotation            = lazy(() => import("./pages/Quotation"));
 const Invoice              = lazy(() => import("./pages/Invoice"));
@@ -160,6 +161,7 @@ function AppRoutes() {
         <Route path="/profile" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ProfileSection /></ProtectedRoute>} />
         <Route path="/accounts" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Accounts /></ProtectedRoute>} />
         <Route path="/customer" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Customer /></ProtectedRoute>} />
+        <Route path="/customer-intelligence" element={<ProtectedRoute isLoggedIn={isLoggedIn}><CustomerIntelligence /></ProtectedRoute>} />
         <Route path="/leads" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Lead /></ProtectedRoute>} />
         <Route path="/quotation" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Quotation /></ProtectedRoute>} />
         <Route path="/invoice" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Invoice /></ProtectedRoute>} />
