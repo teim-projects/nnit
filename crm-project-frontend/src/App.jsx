@@ -28,6 +28,7 @@ const TermsManagement      = lazy(() => import("./pages/TermsManagement"));
 const FollowupManagement   = lazy(() => import("./pages/FollowupManagement"));
 const RoleAccessManagement = lazy(() => import("./pages/RoleAccessManagement"));
 const ReportsAnalytics     = lazy(() => import("./pages/ReportsAnalytics"));
+const AIAnalyticsPage      = lazy(() => import("./pages/AIAnalyticsPage"));
 const DesignManagement     = lazy(() => import("./pages/DesignManagement"));
 const DesignerQueue        = lazy(() => import("./pages/DesignerQueue"));
 const DesignerSend         = lazy(() => import("./pages/DesignerSend"));
@@ -154,6 +155,11 @@ function AppRoutes() {
         <Route path="/completed-work-list" element={<ProtectedRoute isLoggedIn={isLoggedIn}><CompletedWorkList /></ProtectedRoute>} />
         <Route path="/reports" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ReportsAnalytics /></ProtectedRoute>} />
         <Route path="/reports-analytics" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ReportsAnalytics /></ProtectedRoute>} />
+        {/* AI Analytics */}
+        <Route path="/ai-analytics/leads" element={<ProtectedRoute isLoggedIn={isLoggedIn}><AIAnalyticsPage /></ProtectedRoute>} />
+        <Route path="/ai-analytics/quotations" element={<ProtectedRoute isLoggedIn={isLoggedIn}><AIAnalyticsPage /></ProtectedRoute>} />
+        <Route path="/ai-analytics/churn" element={<ProtectedRoute isLoggedIn={isLoggedIn}><AIAnalyticsPage /></ProtectedRoute>} />
+        <Route path="/ai-analytics/clv" element={<ProtectedRoute isLoggedIn={isLoggedIn}><AIAnalyticsPage /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute isLoggedIn={isLoggedIn}><ProfileSection /></ProtectedRoute>} />
         <Route path="/accounts" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Accounts /></ProtectedRoute>} />
         <Route path="/customer" element={<ProtectedRoute isLoggedIn={isLoggedIn}><Customer /></ProtectedRoute>} />

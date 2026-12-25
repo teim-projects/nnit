@@ -1,6 +1,11 @@
 import React from "react";
 import {
   LayoutDashboard,
+  BrainCircuit,
+  TrendingUp as TrendingUpIcon,
+  FileCheck,
+  UserRoundX,
+  Gem,
   Box,
   Tag,
   Scale,
@@ -308,6 +313,19 @@ export const SIDEBAR_SECTIONS = [
         description: "System analytics, revenue charts, lead sources, and reports",
         icon: ReportIcon,
         path: "/reports",
+      },
+      {
+        key: "ai_analytics",
+        label: "AI Analytics",
+        description: "Lead conversion, quotation conversion, customer churn, and lifetime value insights",
+        icon: BrainCircuit,
+        path: "/ai-analytics/leads",
+        subItems: [
+          { key: "ai_lead_conversion", label: "Lead Conversion Prediction", path: "/ai-analytics/leads", icon: TrendingUpIcon },
+          { key: "ai_quotation_conversion", label: "Quotation Conversion Prediction", path: "/ai-analytics/quotations", icon: FileCheck },
+          { key: "ai_customer_churn", label: "Customer Churn Analysis", path: "/ai-analytics/churn", icon: UserRoundX },
+          { key: "ai_customer_clv", label: "Customer Lifetime Value (CLV)", path: "/ai-analytics/clv", icon: Gem },
+        ],
       },
     ],
   },

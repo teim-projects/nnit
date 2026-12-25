@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     'amc',
     'parking_products',
     'service_management',
+    'customer_intelligence',
 ] 
 
 SITE_ID = 1
@@ -194,7 +195,7 @@ def get_database_config():
                 "ENGINE": "django.db.backends.mysql",
                 "NAME": os.getenv("DB_NAME", "nnit_db"),
                 "USER": os.getenv("DB_USER", "root"),
-                "PASSWORD": os.getenv("DB_PASSWORD", ""),
+                "PASSWORD": os.getenv("DB_PASSWORD", "shravani"),
                 "HOST": host,
                 "PORT": str(port),
             }
