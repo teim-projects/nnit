@@ -6,6 +6,7 @@ from .models import (
     CpaasConfig,
     CpaasTokenCache,
     CpaasWebhookEvent,
+    PendingCallRoute,
 )
 
 
@@ -42,3 +43,10 @@ class CpaasApiLogAdmin(admin.ModelAdmin):
 @admin.register(CpaasWebhookEvent)
 class CpaasWebhookEventAdmin(admin.ModelAdmin):
     list_display = ("event_type", "source_ip", "received_at")
+
+
+@admin.register(PendingCallRoute)
+class PendingCallRouteAdmin(admin.ModelAdmin):
+    list_display = ("id", "caller_number", "vmn", "b_party", "status", "call_id", "lead", "expires_at", "matched_at", "created_at")
+    list_filter = ("status",)
+    search_fields = ("caller_number", "vmn", "b_party", "call_id")

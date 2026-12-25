@@ -282,3 +282,63 @@ class CpaasWebhookEvent(models.Model):
 
     class Meta:
         ordering = ["-received_at"]
+
+
+class PendingCallRoute(models.Model):
+    """
+    Temporary routing entry created when an agent clicks the dialer button on a Lead/Customer.
+    Matched by POST /route/lookup when the agent dials the VMN so the platform can patch
+    the call to the customer's mobile number (b_party).
+    """
+
+    STATUS_CHOICES = [
+        ("PENDING", "Pending Dial"),
+        ("MATCHED", "Matched by Route Lookup"),
+        ("EXPIRED", "Expired / Superseded"),
+        ("FAILED", "Failed"),
+    ]
+
+    caller_number = models.CharField(max_length=20, db_index=True, help_text="Agent mobile (last 10 digits)")
+    vmn = models.CharField(max_length=20, db_index=True, help_text="Enterprise VMN (last 10 digits)")
+    display_vmn = models.CharField(max_length=30, blank=True, default="", help_text="VMN formatted for dialer")
+    b_party = models.CharField(max_length=20, help_text="Customer destination mobile (last 10 digits)")
+    call_id = models.CharField(max_length=100, blank=True, default="", db_index=True)
+
+    lead = models.ForeignKey(
+        "lead_management.lead_management",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_routes",
+    )
+    customer = models.ForeignKey(
+        "lead_management.Customer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_routes",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_routes",
+    )
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="PENDING", db_index=True)
+    notes = models.TextField(blank=True, default="")
+    expires_at = models.DateTimeField(db_index=True)
+    matched_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["caller_number", "vmn", "status"]),
+        ]
+
+    def __str__(self):
+        return f"{self.caller_number} via {self.vmn} -> {self.b_party} [{self.status}]"
+

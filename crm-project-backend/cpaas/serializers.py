@@ -1,11 +1,13 @@
 import re
 from rest_framework import serializers
-from .models import CpaasCallLog, CpaasConfig
+from .models import CpaasCallLog, CpaasConfig, PendingCallRoute
 
 
 class CpaasConfigSerializer(serializers.ModelSerializer):
     ctc_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    webhook_secret = serializers.CharField(write_only=True, required=False, allow_blank=True)
     has_ctc_password = serializers.SerializerMethodField()
+    has_webhook_secret = serializers.SerializerMethodField()
     ctc_agent_numbers = serializers.ListField(
         child=serializers.CharField(max_length=50),
         required=False,
@@ -19,10 +21,13 @@ class CpaasConfigSerializer(serializers.ModelSerializer):
             "name",
             "base_url",
             "default_cli",
+            "default_dni",
             "ctc_agent_numbers",
             "ctc_username",
             "ctc_password",
             "has_ctc_password",
+            "webhook_secret",
+            "has_webhook_secret",
             "mock_mode",
             "verify_ssl",
             "timeout_seconds",
@@ -33,6 +38,9 @@ class CpaasConfigSerializer(serializers.ModelSerializer):
     def get_has_ctc_password(self, obj):
         _, pwd, _ = obj.get_credentials("ctc")
         return bool(pwd)
+
+    def get_has_webhook_secret(self, obj):
+        return bool(obj.webhook_secret)
 
     def to_internal_value(self, data):
         if isinstance(data, dict) and isinstance(data.get("ctc_agent_numbers"), str):
@@ -59,6 +67,8 @@ class CpaasConfigSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         if "ctc_password" in validated_data and not validated_data.get("ctc_password"):
             validated_data.pop("ctc_password")
+        if "webhook_secret" in validated_data and not validated_data.get("webhook_secret"):
+            validated_data.pop("webhook_secret")
         return super().update(instance, validated_data)
 
 
@@ -129,3 +139,74 @@ class CallConferenceSerializer(serializers.Serializer):
 class CallDisconnectionSerializer(serializers.Serializer):
     cli = serializers.CharField(required=False, allow_blank=True, max_length=50)
     call_id = serializers.CharField(required=True, max_length=50)
+
+
+# ---------------------------------------------------------------------------
+# VMN Route Prepare & Customer Route Lookup Serializers
+# ---------------------------------------------------------------------------
+
+class RoutePrepareSerializer(serializers.Serializer):
+    customer_number = serializers.CharField(required=True, max_length=25)
+    agent_number = serializers.CharField(required=False, allow_blank=True, max_length=25)
+    vmn = serializers.CharField(required=False, allow_blank=True, max_length=25)
+    lead_id = serializers.IntegerField(required=False, allow_null=True)
+    customer_id = serializers.IntegerField(required=False, allow_null=True)
+    ttl_seconds = serializers.IntegerField(required=False, default=300, min_value=60, max_value=1800)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class RouteLookupSerializer(serializers.Serializer):
+    caller_number = serializers.CharField(required=True, max_length=25)
+    vmn = serializers.CharField(required=True, max_length=25)
+    call_id = serializers.CharField(required=False, allow_blank=True, default="", max_length=100)
+
+
+class PendingCallRouteSerializer(serializers.ModelSerializer):
+    lead_name = serializers.SerializerMethodField()
+    customer_name = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    dial_uri = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PendingCallRoute
+        fields = [
+            "id",
+            "caller_number",
+            "vmn",
+            "display_vmn",
+            "dial_uri",
+            "b_party",
+            "call_id",
+            "lead",
+            "lead_name",
+            "customer",
+            "customer_name",
+            "created_by",
+            "created_by_name",
+            "status",
+            "notes",
+            "expires_at",
+            "matched_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_lead_name(self, obj):
+        if obj.lead and obj.lead.customer:
+            return obj.lead.customer.name
+        if obj.lead and obj.lead.project_name:
+            return obj.lead.project_name
+        return None
+
+    def get_customer_name(self, obj):
+        return obj.customer.name if obj.customer else None
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return None
+        full = f"{obj.created_by.first_name or ''} {obj.created_by.last_name or ''}".strip()
+        return full or obj.created_by.email
+
+    def get_dial_uri(self, obj):
+        num = obj.display_vmn or obj.vmn
+        return f"tel:{num}" if num else ""

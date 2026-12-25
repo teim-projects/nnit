@@ -26,6 +26,14 @@ export const cpaasService = {
     api.post(`${BASE}/ctc/call-disconnection/`, payload).then((r) => r.data),
   getCallLogs: (params = {}) =>
     api.get(`${BASE}/ctc/logs/`, { params }).then((r) => r.data),
+
+  // VMN Outbound Call Patching & Route Lookup
+  prepareRoute: (payload) =>
+    api.post(`${BASE}/route/prepare/`, payload).then((r) => r.data),
+  getRouteStatus: (routeId) =>
+    api.get(`${BASE}/route/status/${routeId}/`).then((r) => r.data),
+  getRouteLogs: (params = {}) =>
+    api.get(`${BASE}/route/logs/`, { params }).then((r) => r.data),
 };
 
 export default cpaasService;

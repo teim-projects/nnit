@@ -29,6 +29,7 @@ schema_view = get_schema_view(
 )
 
 from api.views_chatbot import ChatbotQueryView
+from cpaas.views import RouteLookupView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -53,6 +54,9 @@ urlpatterns = [
     path('api/inventory/', include('inventory.urls')),
     path('inventory/', include('inventory.urls')),
     path('api/cpaas/', include('cpaas.urls')),
+    # Exact Customer Routing API - Route Lookup path (no redirect on POST)
+    path('route/lookup', RouteLookupView.as_view(), name='route-lookup'),
+    path('route/lookup/', RouteLookupView.as_view(), name='route-lookup-slash'),
 ]
 
 if settings.DEBUG:
